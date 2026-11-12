@@ -34,7 +34,8 @@ from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
-import lightgbm as lgb
+
+from predictor import DelayPredictor
 
 # --- minimal inlined helpers (avoid importing the trainer, which pulls in xgboost) ---
 GDANSK_ROUTES = {
@@ -48,9 +49,6 @@ GDANSK_ROUTES = {
 }
 MIDNIGHT_S = 79200
 MAX_CORR_S = 7200
-# Above this |current_delay| the model under-predicts (regresses extremes to the mean);
-# ground-truth retrospective showed it loses to ZTM only beyond ~1200s -> passthrough there.
-GATE_DELAY_S = 1200
 STOPS_URL = 'https://ckan2.multimediagdansk.pl/stops?date={date}'
 
 
@@ -72,43 +70,6 @@ def parse_iso(s):
         return datetime.fromisoformat(s.replace('Z', '+00:00')).timestamp()
     except (ValueError, AttributeError, TypeError):
         return None
-
-
-class Predictor:
-    """Loads model + encoders, assembles a feature row, predicts."""
-
-    def __init__(self, models_dir, which='fullhist'):
-        meta = json.load(open(os.path.join(models_dir, 'tree_delay_encoders.json')))
-        self.enc = meta['encoders']
-        self.unk = meta['unk_index']
-        self.feats = meta['feature_cols'][which]
-        self.booster = lgb.Booster(model_file=os.path.join(models_dir, f'delay_{which}_model.txt'))
-
-    def _code(self, col, val):
-        return self.enc[col].get(str(val), self.unk[col])
-
-    def features(self, route, stop_id, vsvc, headsign, hist, theo_ts, now):
-        cur = hist[-1]
-        prev1 = hist[-2] if len(hist) >= 2 else cur
-        prev2 = hist[-3] if len(hist) >= 3 else prev1
-        last3 = hist[-3:]
-        dt = datetime.fromtimestamp(now, tz=timezone.utc)
-        hour, dow = dt.hour, dt.weekday()
-        f = {
-            'route_enc': self._code('route', route),
-            'stop_id_enc': self._code('stop_id', stop_id),
-            'vehicle_service_enc': self._code('vehicle_service', vsvc),
-            'headsign_enc': self._code('headsign', headsign),
-            'lead_time_min': (theo_ts - now) / 60.0,
-            'hour': hour, 'dow': dow,
-            'hour_sin': math.sin(2 * math.pi * hour / 24), 'hour_cos': math.cos(2 * math.pi * hour / 24),
-            'dow_sin': math.sin(2 * math.pi * dow / 7), 'dow_cos': math.cos(2 * math.pi * dow / 7),
-            'current_delay': cur, 'prev1_delay': prev1, 'prev2_delay': prev2,
-            'delta_prev1': cur - prev1, 'delta_prev2': prev1 - prev2,
-            'hist_mean3': float(np.mean(last3)), 'hist_std3': float(np.std(last3)) if len(last3) > 1 else 0.0,
-            'obs_index': len(hist) - 1, 'obs_total': len(hist),  # obs_total approximated online
-        }
-        return np.array([[f[c] for c in self.feats]], dtype=np.float32)
 
 
 class Store:
@@ -201,7 +162,7 @@ class Store:
                     ev = {'meta': (route, str(stop_id), str(dep.get('vehicleService', '')),
                                    str(dep.get('headsign', '')), theo_ts), 'hist': []}
                     self.events[key] = ev
-                ev['hist'].append(delay)
+                ev['hist'].append((snap_ts, delay))
                 if len(ev['hist']) > 40:
                     ev['hist'] = ev['hist'][-40:]
 
@@ -214,20 +175,19 @@ class Store:
             hist = ev['hist']
             if len(hist) < 2:            # need history for the live model
                 continue
-            x = self.pred.features(route, stop_id, vsvc, headsign, hist, theo_ts, now)
-            model_final = float(self.pred.booster.predict(x)[0])
-            ztm = hist[-1]
-            gated = abs(ztm) > GATE_DELAY_S   # model unreliable for extreme delays -> trust ZTM
-            if gated:
-                model_final = ztm
+            result = self.pred.predict(
+                route, stop_id, vsvc, headsign, hist, theo_ts,
+                snapshot_ts=hist[-1][0], ztm_delay=hist[-1][1],
+            )
+            ztm = result['ztm_delay_s']
             preds.append({
                 'route': route, 'headsign': headsign, 'stop_id': stop_id,
                 'stop_name': self.stop_names.get(str(stop_id), str(stop_id)),
-                'lead_time_min': round((theo_ts - now) / 60.0, 1),
+                'lead_time_min': round(result['lead_time_min'], 1),
                 'ztm_delay_s': round(ztm),
-                'model_final_s': round(model_final),
-                'divergence_s': round(model_final - ztm),
-                'gated': gated,
+                'model_final_s': round(result['model_final_s']),
+                'divergence_s': round(result['divergence_s']),
+                'gated': result['gated'],
             })
         preds.sort(key=lambda p: p['lead_time_min'])   # soonest-departing first
         return preds
@@ -297,13 +257,13 @@ def make_handler(store):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--models', default='data/results/gdansk_clean/tree_delay_models_dir')
+    ap.add_argument('--models', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model'))
     ap.add_argument('--estimations', default='data/estimations')
     ap.add_argument('--port', type=int, default=8091)
     ap.add_argument('--poll', type=int, default=60)
     args = ap.parse_args()
 
-    predictor = Predictor(args.models, 'fullhist')
+    predictor = DelayPredictor(args.models)
     store = Store(args.estimations, predictor, poll_s=args.poll)
     print('Warm-starting from recent snapshots...', flush=True)
     store.prime(12)

@@ -38,10 +38,11 @@ Recommended serving gates:
 - `|ZTM delay| > 1200 s` → ZTM passthrough.
 - Do **not** gate lead times below 5 min.
 
-## Must fix before hosting
+## Serving path
 
-The current `delay_service.py` builds the old 20-feature row and approximates `obs_total`
-online, which raises MAE to ~86 s. The new artifact is **not a drop-in replacement**:
+The service now uses `predictor.py`, which builds the 38-feature row, loads the priors,
+and applies the route/delay gates. The old 20-feature loader and `obs_total` approximation
+are removed.
 
 1. Store `(snapshot_ts, delay)` per observation, not only the delay list.
 2. Compute `obs_span_min` and `trend_per_min` from that history.
@@ -56,12 +57,19 @@ The full feature recipe is in `services/delay/model/README.md`; the builder is
 
 ## Tasks
 
-1. Replace the feature builder in `delay_service.py` with the 38-feature version.
-2. Expose `/healthz` and `/predictions` with CORS and a 60 s cache.
-3. Add the route gate and ZTM fallback.
+1. ~~Replace the feature builder in `delay_service.py` with the 38-feature version.~~ Done in `predictor.py`.
+2. Expose `/healthz` and `/predictions` with CORS and a 60 s cache. Existing handler kept.
+3. ~~Add the route gate and ZTM fallback.~~ Done in `predictor.py`.
 4. Deploy behind the personal website / Cloudflare Tunnel.
 5. Update the delays dashboard and add monitoring.
 6. Refresh the model monthly (vocab, priors, training config, gate routes).
+
+## Tests
+
+```bash
+cd services/delay
+python3 -m unittest test_predictor -v
+```
 
 ## Acceptance
 
