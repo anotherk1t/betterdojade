@@ -1,0 +1,17 @@
+# Documentation
+
+Project documentation for betterdojade.
+
+| Document | Purpose |
+|---|---|
+| `ARCHITECTURE.md` | System components and data flow |
+| `DATA.md` | Data sources, refresh policy, retention |
+| `DEPLOYMENT.md` | Local and hosted setup |
+| `TESTING.md` | Test strategy and CI |
+| `LIMITATIONS.md` | Known gaps and constraints |
+| `END_VISION.md` | Semester scope and milestones |
+| `HANDOVER/` | Task handovers per teammate |
+| `spikes/` | Timeboxed research reports |
+| `design/` | UI references and screenshots |
+
+MOTIS is the selected routing engine. The current frontend still contains the GraphHopper client until the MOTIS migration lands.
