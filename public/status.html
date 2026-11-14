@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Dependency status for the betterdojade Gdańsk route planner">
+<title>betterdojade Gdańsk — Status</title>
+<style>
+  :root {
+    --bg: #f5f7fa;
+    --surface: #ffffff;
+    --line: #e1e6ee;
+    --line-soft: #eef1f6;
+    --text: #121826;
+    --muted: #5d6778;
+    --primary: #2f6fed;
+    --primary-soft: #eaf1ff;
+    --ok: #18794e;
+    --ok-bg: #e8f6ee;
+    --degraded: #a15c07;
+    --degraded-bg: #fdf3e3;
+    --down: #b42318;
+    --down-bg: #fdecea;
+    --unknown: #667085;
+    --unknown-bg: #f2f4f7;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .page-header {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 40px 22px 22px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .city { color: var(--primary); }
+  .sep { color: var(--muted); font-weight: 400; }
+  .subtitle {
+    margin: 8px 0 0;
+    max-width: 620px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .header-nav {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .header-nav a {
+    display: inline-block;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .header-nav a:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    text-decoration: none;
+  }
+  main {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0 22px 48px;
+  }
+  .overall {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    padding: 18px 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--unknown);
+    border-radius: var(--radius);
+  }
+  .overall.is-ok { border-left-color: var(--ok); }
+  .overall.is-degraded { border-left-color: var(--degraded); }
+  .overall.is-down { border-left-color: var(--down); }
+  .overall-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .overall-dot {
+    width: 10px;
+    height: 10px;
+    margin-top: 8px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    background: var(--unknown);
+  }
+  .overall.is-ok .overall-dot { background: var(--ok); }
+  .overall.is-degraded .overall-dot { background: var(--degraded); }
+  .overall.is-down .overall-dot { background: var(--down); }
+  .overall h2 {
+    margin: 0;
+    font-size: 19px;
+    line-height: 1.3;
+  }
+  .overall p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .overall-meta {
+    text-align: right;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .overall-meta span { display: block; }
+  .error {
+    margin-top: 16px;
+    padding: 12px 16px;
+    background: var(--down-bg);
+    border: 1px solid #f3c2bc;
+    border-radius: 10px;
+    color: var(--down);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--unknown);
+    border-radius: var(--radius);
+    padding: 16px 18px 14px;
+  }
+  .card.is-ok { border-top-color: var(--ok); }
+  .card.is-degraded { border-top-color: var(--degraded); }
+  .card.is-down { border-top-color: var(--down); }
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 12px;
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.35;
+  }
+  .card-sub {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--unknown-bg);
+    color: var(--unknown);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .pill.is-ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.is-degraded { background: var(--degraded-bg); color: var(--degraded); }
+  .pill.is-down { background: var(--down-bg); color: var(--down); }
+  .metrics { margin: 0; }
+  .metric {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 18px;
+    padding: 7px 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .metric:first-child { border-top: 0; padding-top: 0; }
+  .metric dt {
+    color: var(--muted);
+    font-size: 13px;
+    flex: 0 0 auto;
+  }
+  .metric dd {
+    margin: 0;
+    text-align: right;
+    font-size: 13px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .page-footer {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 18px 22px 32px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .page-footer nav { display: flex; gap: 6px; }
+  .noscript {
+    margin: 16px 0 0;
+    padding: 12px 16px;
+    background: var(--degraded-bg);
+    border: 1px solid #f0d9ae;
+    border-radius: 10px;
+    color: var(--degraded);
+    font-size: 13px;
+  }
+  @media (max-width: 620px) {
+    .page-header { padding-top: 28px; }
+    h1 { font-size: 24px; }
+    .overall-meta { text-align: left; }
+    .grid { grid-template-columns: 1fr; }
+    .page-footer { align-items: flex-start; flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<header class="page-header">
+  <div>
+    <h1>betterdojade <span class="city">Gdańsk</span> <span class="sep">/</span> Status</h1>
+    <p class="subtitle">Health of the routing, timetable, and prediction services behind the route planner.</p>
+  </div>
+  <nav class="header-nav" aria-label="Site">
+    <a href="/">Route planner</a>
+    <a href="/delays">Delay predictions</a>
+  </nav>
+</header>
+
+<main>
+  <section class="overall is-unknown" id="overall" role="status">
+    <div class="overall-main">
+      <span class="overall-dot" aria-hidden="true"></span>
+      <div>
+        <h2 id="overall-title">Checking dependencies</h2>
+        <p id="overall-detail">Waiting for the status API.</p>
+      </div>
+    </div>
+    <div class="overall-meta">
+      <span id="checked-at">Last checked: —</span>
+      <span>Updated periodically</span>
+    </div>
+  </section>
+
+  <p class="error" id="error" role="alert" hidden></p>
+  <noscript><p class="noscript">This page needs JavaScript to load the status API.</p></noscript>
+
+  <section class="grid" aria-label="Dependency status">
+    <article class="card is-unknown" data-component="motis">
+      <div class="card-head">
+        <div>
+          <h2>MOTIS routing</h2>
+          <p class="card-sub">Route planning engine</p>
+        </div>
+        <span class="pill is-unknown" data-status>Unknown</span>
+      </div>
+      <dl class="metrics">
+        <div class="metric"><dt>Latency</dt><dd data-field="latency">—</dd></div>
+        <div class="metric"><dt>Detail</dt><dd data-field="detail">—</dd></div>
+      </dl>
+    </article>
+
+    <article class="card is-unknown" data-component="gtfs">
+      <div class="card-head">
+        <div>
+          <h2>GTFS timetable</h2>
+          <p class="card-sub">Transit schedule archive</p>
+        </div>
+        <span class="pill is-unknown" data-status>Unknown</span>
+      </div>
+      <dl class="metrics">
+        <div class="metric"><dt>Last modified</dt><dd data-field="last_modified">—</dd></div>
+        <div class="metric"><dt>Age</dt><dd data-field="age_hours">—</dd></div>
+      </dl>
+    </article>
+
+    <article class="card is-unknown" data-component="gtfs_rt">
+      <div class="card-head">
+        <div>
+          <h2>GTFS-RT</h2>
+          <p class="card-sub">ZTM trip updates</p>
+        </div>
+        <span class="pill is-unknown" data-status>Unknown</span>
+      </div>
+      <dl class="metrics">
+        <div class="metric"><dt>Feed age</dt><dd data-field="age_seconds">—</dd></div>
+      </dl>
+    </article>
+
+    <article class="card is-unknown" data-component="mevo">
+      <div class="card-head">
+        <div>
+          <h2>MEVO GBFS</h2>
+          <p class="card-sub">Bike-share feed</p>
+        </div>
+        <span class="pill is-unknown" data-status>Unknown</span>
+      </div>
+      <dl class="metrics">
+        <div class="metric"><dt>Detail</dt><dd data-field="detail">—</dd></div>
+      </dl>
+    </article>
+
+    <article class="card is-unknown" data-component="delay">
+      <div class="card-head">
+        <div>
+          <h2>Delay predictor</h2>
+          <p class="card-sub">Departure predictions</p>
+        </div>
+        <span class="pill is-unknown" data-status>Unknown</span>
+      </div>
+      <dl class="metrics">
+        <div class="metric"><dt>Detail</dt><dd data-field="detail">—</dd></div>
+      </dl>
+    </article>
+  </section>
+</main>
+
+<footer class="page-footer">
+  <span>Updated periodically. <span id="refresh-note">Checks run every 60 seconds.</span></span>
+  <nav aria-label="Footer">
+    <a href="/">Route planner</a>
+    <span aria-hidden="true">·</span>
+    <a href="/delays">Delay predictions</a>
+  </nav>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var REFRESH_MS = 60000;
+  var STATUS_TEXT = {
+    ok: 'Operational',
+    degraded: 'Degraded',
+    down: 'Unavailable',
+    unknown: 'Unknown'
+  };
+  var OVERALL_TEXT = {
+    ok: 'All systems operational',
+    degraded: 'Some systems degraded',
+    down: 'Service disruption',
+    unknown: 'Status unavailable'
+  };
+
+  function resolveApiUrl() {
+    var params = new URLSearchParams(window.location.search);
+    var configured = params.get('api') || window.STATUS_API_URL || '';
+    if (!configured) return '/status';
+    var base = String(configured).replace(/\/+$/, '');
+    return /\/status$/i.test(base) ? base : base + '/status';
+  }
+
+  var API_URL = resolveApiUrl();
+
+  function formatAgeSeconds(value) {
+    if (value === null || value === undefined) return '—';
+    var seconds = Math.max(0, Number(value));
+    if (!isFinite(seconds)) return '—';
+    if (seconds < 90) return Math.round(seconds) + ' s';
+    if (seconds < 5400) return Math.round(seconds / 60) + ' min';
+    if (seconds < 172800) return (seconds / 3600).toFixed(1) + ' h';
+    return (seconds / 86400).toFixed(1) + ' d';
+  }
+
+  function formatHours(value) {
+    if (value === null || value === undefined) return '—';
+    var hours = Math.max(0, Number(value));
+    if (!isFinite(hours)) return '—';
+    if (hours < 1) return Math.round(hours * 60) + ' min';
+    return hours.toFixed(1).replace(/\.0$/, '') + ' h';
+  }
+
+  function formatDateTime(value) {
+    if (!value) return '—';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function formatCheckedAt(value) {
+    if (!value) return 'Last checked: —';
+    var date = new Date(Number(value) * 1000);
+    if (isNaN(date.getTime())) return 'Last checked: —';
+    return 'Last checked: ' + date.toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'medium'
+    });
+  }
+
+  function setField(card, name, value) {
+    var node = card.querySelector('[data-field="' + name + '"]');
+    if (node) node.textContent = value;
+  }
+
+  function setCard(key, component) {
+    var card = document.querySelector('[data-component="' + key + '"]');
+    if (!card) return;
+    var state = component && STATUS_TEXT[component.status] ? component.status : 'unknown';
+    card.className = 'card is-' + state;
+
+    var pill = card.querySelector('[data-status]');
+    pill.className = 'pill is-' + state;
+    pill.textContent = STATUS_TEXT[state];
+
+    if (key === 'motis') {
+      setField(card, 'latency',
+        component && component.latency_ms !== null && component.latency_ms !== undefined
+          ? component.latency_ms + ' ms' : '—');
+      setField(card, 'detail', component && component.detail ? component.detail : '—');
+    } else if (key === 'gtfs') {
+      setField(card, 'last_modified',
+        component ? formatDateTime(component.last_modified) : '—');
+      setField(card, 'age_hours',
+        component ? formatHours(component.age_hours) : '—');
+    } else if (key === 'gtfs_rt') {
+      setField(card, 'age_seconds',
+        component ? formatAgeSeconds(component.age_seconds) : '—');
+    } else {
+      setField(card, 'detail', component && component.detail ? component.detail : '—');
+    }
+  }
+
+  function setOverall(overall, components) {
+    var state = OVERALL_TEXT[overall] ? overall : 'unknown';
+    var panel = document.getElementById('overall');
+    panel.className = 'overall is-' + state;
+    document.getElementById('overall-title').textContent = OVERALL_TEXT[state];
+
+    var counts = { ok: 0, degraded: 0, down: 0, unknown: 0 };
+    var total = 0;
+    var values = components && typeof components === 'object' ? Object.keys(components) : [];
+    values.forEach(function (key) {
+      var status = components[key] && components[key].status;
+      if (STATUS_TEXT[status]) {
+        counts[status] += 1;
+        total += 1;
+      }
+    });
+
+    var parts = [];
+    if (counts.ok) parts.push(counts.ok + ' operational');
+    if (counts.degraded) parts.push(counts.degraded + ' degraded');
+    if (counts.down) parts.push(counts.down + ' unavailable');
+    if (counts.unknown) parts.push(counts.unknown + ' unknown');
+    document.getElementById('overall-detail').textContent =
+      total ? parts.join(' · ') : 'No component data returned.';
+  }
+
+  function resetCards() {
+    ['motis', 'gtfs', 'gtfs_rt', 'mevo', 'delay'].forEach(function (key) {
+      setCard(key, null);
+    });
+  }
+
+  function showError(message) {
+    var node = document.getElementById('error');
+    node.textContent = message;
+    node.hidden = false;
+  }
+
+  function hideError() {
+    document.getElementById('error').hidden = true;
+  }
+
+  var loading = false;
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    try {
+      var response = await fetch(API_URL, { cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      var data = await response.json();
+      var components = data && data.components ? data.components : {};
+      setOverall(data && data.overall, components);
+      ['motis', 'gtfs', 'gtfs_rt', 'mevo', 'delay'].forEach(function (key) {
+        setCard(key, components[key]);
+      });
+      document.getElementById('checked-at').textContent = formatCheckedAt(data && data.checked_at);
+      hideError();
+    } catch (error) {
+      setOverall('unknown', {});
+      resetCards();
+      document.getElementById('checked-at').textContent = 'Last checked: —';
+      showError('Could not load the status API at ' + API_URL + '. ' +
+        (error && error.message ? error.message : 'Request failed.'));
+    } finally {
+      loading = false;
+    }
+  }
+
+  refresh();
+  window.setInterval(refresh, REFRESH_MS);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refresh();
+  });
+})();
+</script>
+</body>
+</html>
