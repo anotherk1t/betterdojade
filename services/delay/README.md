@@ -78,3 +78,33 @@ python3 -m unittest test_predictor -v
 - MAE on a recent slice is ~56.5 s gated (57.2 s raw), not ~86 s.
 - Service survives feed outages and returns a clear health state.
 - README documents run/deploy commands.
+
+
+## Deployment
+
+### Docker
+
+```bash
+cd services/delay
+ESTIMATIONS_DIR=/home/yan/bikerouter/data/estimations docker compose up -d --build
+```
+
+### systemd
+
+```bash
+sudo cp services/delay/delay-service.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now delay-service
+```
+
+### Cloudflare Tunnel
+
+Copy `cloudflared.example.yml`, set the tunnel ID, credentials path, and hostname, then run the tunnel.
+The service itself listens on `127.0.0.1:8091`.
+
+### Health
+
+```bash
+curl http://127.0.0.1:8091/healthz
+curl http://127.0.0.1:8091/predictions | head
+```
