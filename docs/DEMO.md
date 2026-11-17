@@ -28,6 +28,15 @@ Stop and inspect:
 
 Logs and PID files are written to `.demo/`.
 
+The delay service needs NumPy and LightGBM. Create a local virtual environment once:
+
+```bash
+python3 -m venv .venv-demo
+.venv-demo/bin/pip install -r services/delay/requirements.txt
+```
+
+The script uses `.venv-demo/bin/python` automatically when it exists.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -36,8 +45,8 @@ Logs and PID files are written to `.demo/`.
 | `DELAY_PORT` | `8091` | Delay API |
 | `STATUS_PORT` | `8092` | Status API |
 | `MOTIS_PORT` | `8080` | MOTIS API |
-| `DELAY_ESTIMATIONS` | `data/estimations` | Departure snapshots |
-| `GTFS_DIR` | `data/gtfs` | GTFS archives for the status check |
+| `DELAY_ESTIMATIONS` | `data/estimations_demo`, then `data/estimations` | Departure snapshots |
+| `GTFS_DIR` | `data/gtfs`, then `data` | GTFS archives for the status check |
 | `MOTIS_BIN` | unset | Absolute path to the `motis` binary |
 | `MOTIS_DATA` | `data/motis-data` | MOTIS data directory |
 | `PYTHON_BIN` | `.venv-demo/bin/python`, then `python3` | Delay service interpreter |

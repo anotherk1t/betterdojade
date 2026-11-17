@@ -17,3 +17,4 @@ cloudflared.yml
 
 # local demo runtime
 .demo/
+.venv-demo/

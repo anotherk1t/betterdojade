@@ -23,10 +23,24 @@ DELAY_PORT="${DELAY_PORT:-8091}"
 STATUS_PORT="${STATUS_PORT:-8092}"
 MOTIS_PORT="${MOTIS_PORT:-8080}"
 
-DELAY_ESTIMATIONS="${DELAY_ESTIMATIONS:-$ROOT/data/estimations}"
-GTFS_DIR="${GTFS_DIR:-$ROOT/data/gtfs}"
+if [ -z "${DELAY_ESTIMATIONS:-}" ]; then
+    if [ -d "$ROOT/data/estimations_demo" ]; then
+        DELAY_ESTIMATIONS="$ROOT/data/estimations_demo"
+    else
+        DELAY_ESTIMATIONS="$ROOT/data/estimations"
+    fi
+fi
+if [ -z "${GTFS_DIR:-}" ]; then
+    if [ -d "$ROOT/data/gtfs" ]; then
+        GTFS_DIR="$ROOT/data/gtfs"
+    else
+        GTFS_DIR="$ROOT/data"
+    fi
+fi
 MOTIS_DATA="${MOTIS_DATA:-$ROOT/data/motis-data}"
-MOTIS_BIN="${MOTIS_BIN:-}"
+if [ -z "${MOTIS_BIN:-}" ]; then
+    MOTIS_BIN="$(command -v motis 2>/dev/null || true)"
+fi
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
