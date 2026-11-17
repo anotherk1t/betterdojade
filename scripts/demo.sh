@@ -301,10 +301,20 @@ check_demo() {
     done
 
     if curl -fsS --max-time 3 "http://127.0.0.1:$DELAY_PORT/healthz" >/dev/null 2>&1; then
-        local count
+        local count last age
         count="$(curl -fsS --max-time 5 "http://127.0.0.1:$DELAY_PORT/predictions" \
             | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("predictions", [])))' 2>/dev/null || echo 0)"
+        last="$(curl -fsS --max-time 5 "http://127.0.0.1:$DELAY_PORT/healthz" \
+            | python3 -c 'import json,sys; print(int(json.load(sys.stdin).get("last_snapshot", 0)))' 2>/dev/null || echo 0)"
         say "  delay responds ($count predictions)"
+        if [ "$last" -gt 0 ] 2>/dev/null; then
+            age=$(( $(date +%s) - last ))
+            if [ "$age" -le 600 ]; then
+                say "  departure snapshots fresh (${age}s old)"
+            else
+                warn "departure snapshots are ${age}s old; check the collector"
+            fi
+        fi
     else
         warn "delay service is not responding"
     fi
