@@ -104,7 +104,10 @@
 </main>
 
 <script>
-const PREDICT_URL = 'https://delays.anotherk1t.beer/predictions';
+const params = new URLSearchParams(location.search);
+const localApi = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const PREDICT_URL = window.DELAYS_API_URL || params.get('api') ||
+  (localApi ? 'http://127.0.0.1:8091/predictions' : 'https://delays.anotherk1t.beer/predictions');
 const REFRESH_MS = 60000;
 let rows = [], sortKey = 'lead_time_min', sortDir = 1, filter = '';  // default: soonest-departing first
 
