@@ -99,7 +99,19 @@ Guardrails:
 - 88 of 89 October routes beat ZTM; only route 131 loses.
 - No `obs_total` feature, so training and serving use the same inputs.
 
-## Slide 9 — Frontend
+## Slide 9 — What the data says
+
+Three headline findings from 3.36 million rider-facing departures:
+
+- Trams average 3 seconds early; buses 2.5 minutes late.
+- Thursday 4 p.m. is the week's worst hour: 7.6 minutes mean, 21 minutes at the 90th percentile.
+- Route 262 is the outlier at 6.8 minutes mean and 25 % over 10 minutes late; route 131 ranks 17th of 181.
+
+![Weekday-hour delay heatmap](analysis/hour_heatmap.png)
+
+Source: ZTM Gdańsk, 18 Oct – 1 Nov 2026. Last pre-departure prediction; terminal arrivals excluded.
+
+## Slide 10 — Frontend
 
 - Light theme by default, dark theme optional.
 - Sidebar, mode tabs, route cards, and route details.
@@ -109,7 +121,7 @@ Guardrails:
 
 Show one screenshot of the route result and one of the mobile layout.
 
-## Slide 10 — Testing and operations
+## Slide 11 — Testing and operations
 
 - 77 frontend tests, 46 status-service tests, 4 delay-predictor tests.
 - Production build passes.
@@ -117,7 +129,7 @@ Show one screenshot of the route result and one of the mobile layout.
 - Status page reports each dependency and its freshness.
 - One-command local demo: `./scripts/demo.sh start --open`.
 
-## Slide 11 — Demo
+## Slide 12 — Demo
 
 Five-minute sequence:
 
@@ -129,7 +141,7 @@ Five-minute sequence:
 
 Backup: recorded run and static dashboard.
 
-## Slide 12 — Limitations
+## Slide 13 — Limitations
 
 - MOTIS bike routing is beta; one known poor case is Gdańsk Główny → Brzeźno.
 - GTFS-RT covers Gdańsk only.
@@ -137,7 +149,7 @@ Backup: recorded run and static dashboard.
 - Delay model is a limited rollout with route and delay gates.
 - Public hosting of the routing and prediction services is still a deployment task.
 
-## Slide 13 — Conclusion
+## Slide 14 — Conclusion
 
 - The planner combines transit, MEVO, and own-bike routes in one interface.
 - MOTIS cuts routing memory from gigabytes to about 175 MB.
