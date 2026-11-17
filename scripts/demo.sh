@@ -266,7 +266,11 @@ status_demo() {
     say "demo status"
     component_status frontend "http://127.0.0.1:$FRONTEND_PORT/"
     component_status status "http://127.0.0.1:$STATUS_PORT/healthz"
-    component_status delay "http://127.0.0.1:$DELAY_PORT/healthz"
+    if ! alive "$PID_DIR/delay.pid" && curl -fsS --max-time 3 "http://127.0.0.1:$DELAY_PORT/healthz" >/dev/null 2>&1; then
+        printf '  %-9s remote  %s\n' "delay" "http://127.0.0.1:$DELAY_PORT"
+    else
+        component_status delay "http://127.0.0.1:$DELAY_PORT/healthz"
+    fi
     component_status motis "http://127.0.0.1:$MOTIS_PORT/api/v1/health"
     say ""
     say "logs: $LOG_DIR"
