@@ -46,6 +46,30 @@ PORT=8092 \
 python3 services/status/status_service.py
 ```
 
+## Current deployment
+
+The delay API runs on the data-collection host as a systemd user service:
+
+- Host: `yan@192.168.0.129`
+- Unit: `delay-service.service`
+- Port: `127.0.0.1:8091`
+- Model: `services/delay/model`
+- Snapshots: `data/estimations`
+- Poll: 60 s
+
+The collector runs as `bikerouter-collectors.service` on the same host. It polls
+ZTM departures, GPS positions, and alerts every 5 minutes, and GTFS-RT every
+3 minutes. Linger is enabled, so both user services start without an interactive
+login.
+
+From the Mac, expose the API on localhost with:
+
+```bash
+./scripts/tunnel.sh start
+```
+
+Then start the demo with `DELAY_REMOTE=1 ./scripts/demo.sh start`.
+
 ## Hosted setup
 
 - Frontend: Cloudflare Workers / static assets.
