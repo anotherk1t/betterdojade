@@ -186,6 +186,8 @@ Route-level analysis: 88 of 89 routes beat ZTM on 25 October–1 November 2026; 
 
 Final validation (November 2026): the served model was retrained on September–October 2026 snapshots with priors and encoders built from pre-holdout data only. The May window was fully out-of-time, and the October gain did not reduce May accuracy.
 
+Data observations: an analysis of 3.36 M rider-facing departures from 18 October–1 November 2026 found a median delay of 22 s, a mean of 1.7 min, and 3.9 % of departures more than 10 min late. Trams averaged 3 s early; buses averaged 2.5 min late. Route 262 was the worst route (6.8 min mean), while route 131 was punctual (17th of 181) but difficult to predict. ZTM’s own estimate moved by 139 s on average between 28 min before departure and departure. The full note is in `docs/INSIGHTS.md`.
+
 Operational status (November 2026): the frontend and delays dashboard are online at https://maps.anotherk1t.beer and https://maps.anotherk1t.beer/delays. The delay API runs as a systemd user service on the data-collection host and serves about 1,900 predictions; MOTIS and the status API run locally for development. Public deployment of the backend services is pending. A local demo runner (`scripts/demo.sh`) starts the frontend and available services.
 
 ### 6. Risk Analysis
