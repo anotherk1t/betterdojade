@@ -70,6 +70,16 @@ From the Mac, expose the API on localhost with:
 
 Then start the demo with `DELAY_REMOTE=1 ./scripts/demo.sh start`.
 
+To update the service code on the collector host:
+
+```bash
+rsync -a --exclude '__pycache__' services/delay/ \
+  yan@192.168.0.129:/home/yan/bikerouter/services/delay/
+ssh yan@192.168.0.129 'systemctl --user restart delay-service.service'
+```
+
+The collector host has a deployed copy, not a Git checkout.
+
 ## Hosted setup
 
 - Frontend: Cloudflare Workers / static assets.
