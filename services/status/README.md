@@ -133,12 +133,28 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-Save the unit as `/etc/systemd/system/bikerouter-status.service`, then:
+The same unit is available as `services/status/status-service.service`; copy it
+to `/etc/systemd/system/bikerouter-status.service`, then:
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now bikerouter-status
 ```
+
+### Docker
+
+```bash
+cd services/status
+GTFS_DIR=/opt/bikerouter/data/gtfs docker compose up -d --build
+```
+
+The Compose file expects MOTIS and the delay service on the host. It maps them
+through `host.docker.internal` and mounts the GTFS directory read-only.
+
+### Tunnel
+
+`cloudflared.example.yml` shows the ingress rule for a dedicated hostname.
+Alternatively, proxy `/status` and `/healthz` on the existing site.
 
 To keep the page's default `/status` path working, proxy that path to the
 service:
