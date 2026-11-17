@@ -11,7 +11,7 @@ import { startPolling, stopPolling } from './data/liveVehicles.js';
 import { initSearch, setSearchLoading } from './ui/search.js';
 import { initResults, displayResults, storeRouteData, hideResults } from './ui/results.js';
 
-import { fetchTimetable } from './data/ztm.js';
+import { fetchStops } from './data/ztm.js';
 import { loadStations } from './data/mevo.js';
 import { loadTrainStations } from './data/trains.js';
 import { buildTransferLinks } from './routing/graph.js';
@@ -71,7 +71,7 @@ async function init() {
     document.getElementById('toggle-trains').addEventListener('change', (e) => {
         toggleTrainStations(e.target.checked);
     });
-    document.getElementById('toggle-live').addEventListener('change', (e) => {
+    document.getElementById('toggle-vehicles').addEventListener('change', (e) => {
         if (e.target.checked) {
             toggleVehicles(true);
             startPolling(({ vehicles }) => updateVehicles(vehicles));
@@ -107,6 +107,15 @@ async function loadData() {
         loadingText.textContent = 'Loading train stations...';
         const trainStations = await loadTrainStations();
         displayTrainStations(trainStations);
+
+        // Load ZTM transit stops (non-fatal: the map remains usable if the feed is down)
+        try {
+            loadingText.textContent = 'Loading transit stops...';
+            const stops = await fetchStops();
+            displayStops(stops);
+        } catch (stopError) {
+            console.warn('[App] Failed to load transit stops:', stopError.message);
+        }
 
         overlay.hidden = true;
         console.log('[App] Data loaded, ready for routing');
