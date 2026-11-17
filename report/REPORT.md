@@ -30,7 +30,7 @@ betterdojade – Multimodal Transit and Bike Route Planner for the Tri-City Regi
 |---|---|---|---|
 | Iga Rybak | 79487 | UI/UX Designer | UI/UX design and usability: sidebar layout, map layer controls, route-result presentation, responsive mobile behaviour, visual consistency, and usability review of the route-planning flow. |
 | Roman Protsenko | 78551 | Backend / Integration Developer | Implemented the MEVO GBFS availability integration (station_status feed, 60-second cache, concurrent-fetch guard), availability-aware multimodal routing, availability badges, XSS-safe rendering, and Vitest coverage; addressed code-review feedback and maintained the feature branch. |
-| Yan Bahrou | 82091 | Team Lead / Data Engineer | Team lead and data engineer: project coordination, frontend architecture, GraphHopper PT integration, Cloudflare Workers deployment, ZTM/MEVO data collection and cleaning, ML model training and evaluation (NN, LightGBM, XGBoost), live prediction service, delays dashboard, testing and CI. |
+| Yan Bahrou | 82091 | Team Lead / Data Engineer | Team lead and data engineer: project coordination, frontend architecture, MOTIS routing integration, Cloudflare Workers deployment, ZTM/MEVO data collection and cleaning, ML model training and evaluation (NN, LightGBM, XGBoost), delay prediction service, delays dashboard, testing and CI. |
 
 ### 4. Project Objective
 
@@ -48,19 +48,19 @@ Agile, iterative development with feature-branched GitHub workflow and pull-requ
 
 Data-driven ML development: continuous data collection → profiling → cleaning → model training → backtesting → shadow deployment.
 
-Hybrid deployment: the static frontend is served by Cloudflare Workers; the delay-prediction service runs as a lightweight Python service on the data-collection host and is exposed through a Cloudflare Tunnel; GraphHopper runs on a dedicated server due to its memory and CPU requirements.
+Hybrid deployment: the static frontend is served by Cloudflare Workers; MOTIS provides routing with GraphHopper retained as a fallback; the delay-prediction and status services run as lightweight Python services on the data-collection host. Public deployment of the backend services is pending.
 
 ### 6. Project Results
 
-Frontend web application – deployed at https://maps.anotherk1t.beer, integrating a Leaflet map, multi-modal routing via GraphHopper, ZTM/ZKM GTFS data, and a MEVO station layer. The GBFS availability integration (PR #3) adds live bike/dock counts, availability badges, and availability-aware multimodal routing; the current production build uses the bundled station snapshot until that branch is merged.
+Frontend web application – deployed at https://maps.anotherk1t.beer, integrating a Leaflet map, multimodal routing via MOTIS, ZTM/ZKM GTFS data, and a MEVO station layer. The GBFS availability integration (PR #3) adds current bike/dock counts, availability badges, and availability-aware multimodal routing; the current production build uses the bundled station snapshot until that branch is merged.
 
-Delay prediction ML service – a LightGBM model achieving MAE of 64.49 s (vs. ZTM baseline MAE of 115.12 s, a 44.0 % improvement) on the published held-out split; on the newest 1–7 May slice it reaches 62.47 s vs. 119.23 s (47.6 % improvement). Served by a self-hosted Python prediction service exposed via Cloudflare Tunnel at delays.anotherk1t.beer/predictions.
+Delay prediction ML service – a 38-feature LightGBM model without `obs_total`, using route gates for 131 and N16 and a |ZTM| > 1200 s passthrough. Gated MAE is 56.47 s versus ZTM 90.03 s on 25 October–1 November 2026 (37.3 % improvement) and 62.13 s versus 119.15 s on 1–7 May 2026 (47.9 %). The service runs locally on port 8091; public deployment is pending.
 
 Data pipeline – an automated collection and cleaning pipeline reducing ~41.58 M raw rows to ~1.65 M REALTIME model-ready records, implemented with the Python scripts documented in Appendix A.
 
 ### 7. Implementation Timeframe
 
-March 2026 – June 2026 (implementation); final documentation November 2026.
+March 2026 – January 2027 (implementation and finalisation); target submission 22 January 2027.
 
 ## Detailed Project Assumptions and Implementation
 
@@ -98,13 +98,13 @@ Frontend web application:
 
 Integration of the Leaflet.js map library with a custom sidebar UI for input, routing results, and map layer controls.
 
-Multi-modal routing via GraphHopper (configured with Tri-City GTFS data and the PT module), supporting transit-only, bike-only, and combined transit + bike routes.
+Multi-modal routing via MOTIS using an OpenStreetMap extract and Gdańsk, Gdynia, SKM, and Polregio GTFS feeds, supporting transit-only, bike-only, walk, and combined transit + bike routes. GraphHopper is retained as a fallback engine.
 
-Overlay layers for transit stops, MEVO stations, train stations, and live vehicle positions.
+Overlay layers for transit stops, MEVO stations, train stations, and real-time vehicle positions.
 
 Own-bike mode toggle allowing users to plan routes using their personal bicycle alongside public transit.
 
-Hybrid deployment: the static frontend is served via Cloudflare Workers, while routing requests are proxied to a self-hosted GraphHopper instance on a dedicated server; the prediction API runs on the collector host behind a Cloudflare Tunnel.
+Hybrid deployment: the static frontend is served via Cloudflare Workers; MOTIS runs on the application host (port 8080) with GraphHopper available as a fallback; the delay-prediction (port 8091) and status (port 8092) services run on the collector host.
 
 Data collection and ML pipeline:
 
@@ -112,103 +112,109 @@ A Python scraper (scrape_estimations.py) polling three ZTM endpoints: departures
 
 A cleaning pipeline (clean_estimations.py) handling deduplication, status-aware filtering, midnight-wraparound correction, and outlier flagging.
 
-Training scripts for three model families: a PyTorch MLP neural network (train_delay_nn.py), LightGBM, and XGBoost with prediction-history features (train_tree_delay_models.py).
+Training scripts for three model families: a PyTorch MLP neural network (train_delay_nn.py), LightGBM, and XGBoost with prediction-history features (train_tree_delay_models.py). The served model is the LightGBM variant; the MLP and XGBoost runs are earlier experiments.
 
-A live delay prediction API served by a Python service on the collector host, providing per-departure predictions refreshed every 60 seconds.
+A delay prediction API served by a Python service on the collector host, providing per-departure predictions refreshed every 60 seconds.
+
+A status API (port 8092) and `/status.html` page checking MOTIS, GTFS freshness, GTFS-RT age, MEVO GBFS, and the delay predictor.
 
 A public-facing delays dashboard (/delays) showing model predictions alongside ZTM estimates, with held-out backtest results.
 
 ### 3. Methodology
 
-Development workflow: The team used a GitHub-based, feature-branch workflow with pull-request-based review before merging into main. This enforced code quality and prevented integration issues. The production environment uses a hybrid architecture: the static frontend is served by Cloudflare Workers, GraphHopper runs on a dedicated server, and the delay-prediction service runs on the data-collection host.
+Development workflow: The team used a GitHub-based, feature-branch workflow with pull-request-based review before merging into main. This enforced code quality and prevented integration issues. The production environment uses a hybrid architecture: the static frontend is served by Cloudflare Workers, MOTIS provides routing with GraphHopper as a fallback, and the delay-prediction and status services run on the data-collection host.
 
-Frontend: Vanilla JavaScript with Vite as the build tool, chosen for minimal dependency overhead and fast hot-module replacement during development. Leaflet.js was selected over heavier mapping frameworks because it is lightweight, well-documented, and sufficient for the 2D tile-based map visualization required. GraphHopper was used as the routing engine because it supports the GTFS PT (public transit) module, which is a prerequisite for combined transit + bike routing in the Tri-City GTFS network. Vitest provides unit and integration coverage, and GitHub Actions runs the test suite on every push and pull request.
+Frontend: Vanilla JavaScript with Vite as the build tool, chosen for minimal dependency overhead and fast hot-module replacement during development. Leaflet.js was selected over heavier mapping frameworks because it is lightweight, well-documented, and sufficient for the 2D tile-based map visualization required. MOTIS was selected as the primary routing engine because it handles transit, bike, walk, and multimodal queries, supports GTFS and GTFS-RT, and uses far less memory than GraphHopper. GraphHopper is retained only as a fallback. Vitest provides unit and integration coverage, and GitHub Actions runs the test suite and builds the frontend on every push and pull request.
 
-Data collection: The ZTM Gdańsk open data API (ckan2.multimediagdansk.pl) provides real-time departure predictions at approximately 5-minute intervals (source cadence). The live prediction service polls the trained model and refreshes its output every 60 seconds (display cadence); these two intervals are independent – the model consumes the most recent ZTM snapshot available at each refresh. A long-running collector was deployed on a remote host to gather a training dataset large enough for meaningful ML evaluation.
+Data collection: The ZTM Gdańsk open data API (ckan2.multimediagdansk.pl) provides real-time departure predictions at approximately 5-minute intervals (source cadence). The prediction service polls the trained model and refreshes its output every 60 seconds (display cadence); these two intervals are independent – the model consumes the most recent ZTM snapshot available at each refresh. A long-running collector was deployed on a remote host to gather a training dataset large enough for meaningful ML evaluation.
 
 ML modelling strategy:
 
-- A neural network (PyTorch MLP with categorical embeddings for route and time features) was trained as a baseline deep-learning approach.
+- A neural network (PyTorch MLP with categorical embeddings for route and time features) was trained as a baseline deep-learning approach. It is retained as an earlier experiment.
 
-- Tree-based models (LightGBM and XGBoost) were trained with additional prediction-history features (prior ZTM predictions and their deltas), reflecting the hypothesis that the trajectory of ZTM estimates over time is more informative than a single snapshot.
+- Tree-based models (LightGBM and XGBoost) were trained with prediction-history features (prior ZTM predictions and their deltas), reflecting the hypothesis that the trajectory of ZTM estimates over time is more informative than a single snapshot. XGBoost is retained as an earlier experiment.
 
-- Models were evaluated on a held-out test set using Mean Absolute Error (MAE) against both a naive on-time baseline and the ZTM prediction.
+- The served model is a 38-feature LightGBM with an L1 objective, route/stop/vehicle-service priors, and trend features. It excludes `obs_total`, removing the earlier train/serve skew.
 
-- Route-level backtesting was performed to identify routes where the model consistently outperforms ZTM, supporting a selective shadow-mode rollout strategy.
+- Models were evaluated on held-out windows using Mean Absolute Error (MAE) against both a naive on-time baseline and the ZTM prediction.
+
+- Route-level backtesting identified routes 131 and N16 as persistent losses; these routes and delays above 1200 s fall back to ZTM.
 
 ### 4. Work / Action Schedule
 
 | Phase | Activities | Status |
 |---|---|---|
-| Phase 1 – Research & setup | Requirements analysis, ZTM/MEVO API research, GraphHopper setup, Vite + Cloudflare project scaffolding | Complete |
-| Phase 2 – Frontend MVP | Leaflet map, origin/destination input, GraphHopper routing, transit stop and MEVO station layers | Complete |
+| Phase 1 – Research & setup | Requirements analysis, ZTM/MEVO API research, MOTIS setup, Vite + Cloudflare project scaffolding | Complete |
+| Phase 2 – Frontend MVP | Leaflet map, origin/destination input, MOTIS routing, transit stop and MEVO station layers | Complete |
 | Phase 3 – Data collection | Scraper deployment on remote host, continuous polling of departures and GPS positions | Complete |
 | Phase 4 – Data cleaning | Deduplication pipeline, status-aware filtering, midnight-wraparound fix, QA report | Complete |
 | Phase 5 – ML model training | Neural network, LightGBM, XGBoost training and evaluation; route-level backtesting | Complete |
-| Phase 6 – Live prediction service | Python prediction service exposed via Cloudflare Tunnel; delays dashboard with live table and backtest section | Complete |
-| Phase 7 – Polishing & deployment | MEVO availability API (PR #3), live vehicle tracking, on-time departure filtering, CI via GitHub Actions | Implemented (PR #3 pending merge) |
+| Phase 6 – Prediction service | Python prediction service (port 8091); delays dashboard with prediction table and backtest section | Complete |
+| Phase 7 – Polishing & deployment | MEVO availability API (PR #3), real-time vehicle tracking, on-time departure filtering, status service (port 8092), CI via GitHub Actions | Implemented (PR #3 pending merge; backend public deployment pending) |
 
-The project followed the planned schedule. Phase 4–5 (data work) took longer than initially estimated due to the volume of data requiring cleaning (~41.58 M raw rows) and the iterative nature of feature engineering.
+The project followed the planned schedule. Phase 4–5 (data work) took longer than initially estimated due to the volume of data requiring cleaning (~41.58 M raw rows) and the iterative nature of feature engineering. Finalisation continues through January 2027, with a target submission date of 22 January 2027.
 
 ### 5. Results and Achievements
 
 Frontend application:
 
-A working multimodal route planner deployed at https://maps.anotherk1t.beer, with the frontend served by Cloudflare Workers and routing handled by a self-hosted GraphHopper instance.
+A working multimodal route planner deployed at https://maps.anotherk1t.beer, with the frontend served by Cloudflare Workers and routing handled by MOTIS; GraphHopper remains a fallback.
 
-Map layers for MEVO docking stations, train stations, and live vehicle positions, plus a transit-stop layer backed by a bundled ZTM stop snapshot.
+Routing engine: MOTIS imported the Tri-City network in 3.52 s with 842 MB peak memory and a 151 MB data directory; server memory was 107.5 MB idle and 175 MB after queries. GraphHopper's import peaked at 4.53 GiB and took about 38 s, with 2.3–2.8 GB runtime memory. MOTIS handled transit, bike, walk, and multimodal queries, and Gdańsk GTFS-RT matched 250/250 entities.
+
+Map layers for MEVO docking stations, train stations, and real-time vehicle positions, plus a transit-stop layer backed by a bundled ZTM stop snapshot.
 
 Multi-modal routing supporting bus, tram, SKM, PKM, Polregio, MEVO bikes, and own bike, with mode icons and formatted leg descriptions in route results.
 
-MEVO station availability: the GBFS integration (PR #3) provides live bike/dock counts with a 60-second cache, concurrent-fetch guard, and availability badges; the current production build uses the bundled snapshot until the branch is merged.
+MEVO station availability: the GBFS integration (PR #3) provides current bike/dock counts with a 60-second cache, concurrent-fetch guard, and availability badges; the current production build uses the bundled snapshot until the branch is merged.
 
-Automated testing suite with Vitest (unit + integration tests; 77 tests passing at final verification) and GitHub Actions CI.
+Automated testing: 77 Vitest tests (unit + integration), 46 status-service Python tests, and 4 delay-predictor Python tests. GitHub Actions runs the Vitest suite, builds the frontend, and runs the delay predictor tests.
+
+Services: MOTIS on port 8080, the delay-prediction API on port 8091, and the status API on port 8092. The status API checks MOTIS, GTFS freshness, GTFS-RT age, MEVO GBFS, and the delay predictor; `/status.html` presents the results.
 
 Delay prediction ML system:
 
 Dataset: ~1.65 M clean, REALTIME-status departure records processed from ~41.58 M raw rows collected over several weeks.
 
-Neural network (MLP): MAE 142.63 s vs. ZTM baseline 176.50 s – improvement of 33.87 s (~19.2 %). Evaluated on an earlier, pre-cleaning data snapshot; the higher ZTM baseline reflects that snapshot’s longer-horizon composition and is not directly comparable to the tree-model baselines below.
+Neural network (MLP, earlier experiment): MAE 142.63 s vs. ZTM baseline 176.50 s – improvement of 33.87 s (~19.2 %). Evaluated on an earlier, pre-cleaning data snapshot; the higher ZTM baseline reflects that snapshot’s longer-horizon composition and is not directly comparable to the tree-model results below.
 
-LightGBM (best model): MAE 64.49 s vs. ZTM baseline 115.12 s on the published held-out split (44.0 % improvement), and 62.47 s vs. 119.23 s on the newest 1–7 May slice (47.6 %). The earlier 64.35 s figure came from a 700k-row March sample with a leaky snapshot split and is not used as the headline.
+LightGBM (served model): a 38-feature model with an L1 objective, no `obs_total`, route/stop/vehicle-service priors, and trend features. Serving gates fall back to ZTM for routes 131 and N16 and for |ZTM| > 1200 s. On 25 October–1 November 2026 it scored 57.16 s raw MAE and 56.47 s gated, versus ZTM 90.03 s – a gain of 33.56 s (37.3 %). On 1–7 May 2026 it scored 62.53 s raw and 62.13 s gated versus ZTM 119.15 s – a gain of 57.02 s (47.9 %).
 
-XGBoost: MAE 63.31 s vs. ZTM baseline 110.00 s on the 1–7 May slice (42.4 % improvement); the earlier 67.49 s vs. 99.71 s result used the original split.
+XGBoost (earlier experiment): MAE 63.31 s vs. ZTM 110.00 s on the 1–7 May slice (42.4 %); this run used a different baseline and is retained for comparison only.
 
-Route-level analysis: 91 of 92 routes beat ZTM on the 1–7 May slice (only the low-volume N16 loses); 90 of 92 on the 21–29 April reproduction. An earlier snapshot showed route-dependent behaviour (N9 underperformed), which motivated route-level monitoring and a gated rollout strategy.
+Route-level analysis: 88 of 89 routes beat ZTM on 25 October–1 November 2026; only route 131 loses. On 1–7 May 2026, 90 of 92 routes win (N16 and 131 lose).
 
-The prediction service was deployed at delays.anotherk1t.beer/predictions during the project, refreshed every 60 seconds and consumed by the public delays dashboard.
+Final validation (November 2026): the served model was retrained on September–October 2026 snapshots with priors and encoders built from pre-holdout data only. The May window was fully out-of-time, and the October gain did not reduce May accuracy.
 
-Independent validation (November 2026): the published 64.49 s result was reproduced at 64.61 s on the 21–29 April holdout. On the newest 1–7 May slice the exported model scored 62.47 s vs. ZTM 119.23 s (47.6 % gain), and a model retrained only through 29 April scored 63.58 s vs. 109.70 s. The earlier 64.35 s figure came from a 700k-row March sample with a leaky snapshot split and is not used as the headline. A train/serve skew remains: the offline `obs_total` feature is approximated online; without retraining, live MAE rises to ~86 s. Retraining with the online definition or dropping `obs_total` restores ~65 s.
-
-Operational status (November 2026): the frontend and the static delay dashboard are available, while the GraphHopper routing backend and the live prediction API are currently offline. The system can be demonstrated locally by starting the Tri-City GraphHopper instance on port 8989 and running the Vite development server.
+Operational status (November 2026): the frontend and delays dashboard are online at https://maps.anotherk1t.beer and https://maps.anotherk1t.beer/delays. MOTIS, the delay API, and the status API are implemented and run locally on ports 8080, 8091, and 8092; public deployment is pending. The system can be demonstrated locally by starting MOTIS on port 8080 and running the Vite development server.
 
 ### 6. Risk Analysis
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | ZTM API availability / format changes | Medium | High | Defensive parsing; error boundaries in the data pipeline; fallback to ZTM estimates if model unavailable |
-| GraphHopper routing engine instability | Medium | High | GraphHopper runs as a separate service; failed route requests are handled without crashing the UI and return a no-routes message. |
+| MOTIS routing engine instability | Medium | High | MOTIS runs as a separate service; GraphHopper is retained as a fallback; failed route requests are handled without crashing the UI and return a no-routes message. |
 | MEVO API changes | Medium | Medium | Bundled station snapshot is the fallback; the GBFS integration caches responses and tolerates feed failures. |
 | Training data quality (duplication, anomalies) | High (occurred) | High | Mitigated by building a dedicated cleaning pipeline; ~94.7 % reduction after filtering and deduplication |
 | ML model overfitting | Medium | Medium | Held-out test split; route-level backtesting on unseen routes |
-| GraphHopper server unavailability | Medium | High | Application remains usable for map layers and predictions; routing returns a no-routes message until the backend is restored. |
+| MOTIS server unavailability | Medium | High | Application remains usable for map layers and predictions; routing uses the GraphHopper fallback or returns a no-routes message until the backend is restored. |
 | Data privacy (ZTM data licensing) | Low | Low | ZTM Gdańsk and MEVO both publish open data under explicitly open licences |
 
 The most significant challenge encountered was data quality: approximately 94.7 % of raw collected records were removed as duplicates or out-of-scope rows (41.58 M rows reduced to 2.19 M after filtering and deduplication). This was addressed by implementing a deduplication step keyed on stable departure identity fields (route, trip, stop, scheduled departure time) before any cleaning or modelling.
 
-A secondary challenge was the route-dependent nature of model performance. Initial results showed that a globally trained model improved average MAE but degraded accuracy on a subset of routes. This was addressed by designing a route-level evaluation workflow and recommending selective promotion (shadow mode first, then route-by-route rollout).
+A secondary challenge was the route-dependent nature of model performance. Initial results showed that a globally trained model improved average MAE but degraded accuracy on a subset of routes. This was addressed by route-level evaluation and serving gates that fall back to ZTM for routes 131 and N16 and for |ZTM| > 1200 s.
 
 ### 7. Conclusions and Recommendations
 
-betterdojade demonstrates that it is feasible to build a working multimodal transit planner for the Gdańsk region using publicly available open data and a hybrid infrastructure combining serverless edge compute with a self-hosted routing engine. The two core objectives were achieved:
+betterdojade demonstrates that it is feasible to build a working multimodal transit planner for the Gdańsk region using publicly available open data and a hybrid infrastructure combining serverless edge compute with a self-hosted MOTIS routing engine. The two core objectives were achieved:
 
-A functional multi-modal routing frontend combining transit and MEVO bike sharing was deployed and is publicly accessible at https://maps.anotherk1t.beer; route calculation requires the GraphHopper backend to be running.
+A functional multi-modal routing frontend combining transit and MEVO bike sharing was deployed and is publicly accessible at https://maps.anotherk1t.beer; route calculation requires the MOTIS backend (or the GraphHopper fallback) to be running.
 
-A machine learning delay prediction model (LightGBM) was trained and deployed that improves upon official ZTM estimates by 44–48 % on held-out windows (64.49 s vs. 115.12 s; 62.47 s vs. 119.23 s).
+A machine learning delay prediction model (LightGBM) was trained and integrated into the local prediction service, improving upon official ZTM estimates by 37–48 % on held-out windows (56.47 s vs. 90.03 s; 62.13 s vs. 119.15 s).
 
 Recommendations for subsequent stages:
 
-1. Route-gated shadow deployment: Continue running the LightGBM model in shadow mode. Promote predictions route by route, falling back to ZTM for routes where the model underperforms.
+1. Route-gated shadow deployment: Continue running the LightGBM model in shadow mode. Promote predictions route by route, keeping the ZTM fallback for routes 131 and N16 and for |ZTM| > 1200 s.
 
 2. Real-time feedback loop: Collect actual arrival times to enable online model retraining and continuous improvement.
 
@@ -220,6 +226,8 @@ Recommendations for subsequent stages:
 
 6. User accounts and saved journeys: Add authentication and route saving to increase user engagement.
 
+7. Public backend deployment: Complete the Cloudflare Tunnel deployment of MOTIS, the delay API, and the status API, then publish the `/status.html` page alongside the frontend.
+
 ## Bibliography
 
 ZTM Gdańsk – Open Data portal: https://ztm.gda.pl/ztm/otwarte-dane,a,3099
@@ -228,7 +236,9 @@ MEVO – Open Data (real-time station feed): https://rowermevo.pl/open-data/real
 
 OpenStreetMap contributors – Map data: https://www.openstreetmap.org/
 
-GraphHopper – Open-source routing engine: https://github.com/graphhopper/graphhopper
+MOTIS – Open-source multimodal routing engine: https://github.com/motis-project/motis
+
+GraphHopper – Open-source routing engine (fallback): https://github.com/graphhopper/graphhopper
 
 Leaflet.js – Interactive maps library: https://leafletjs.com/
 
@@ -254,24 +264,26 @@ betterdojade/
 │   ├── main.js                  # Application entry point
 │   ├── style.css
 │   ├── routing/
-│   │   ├── csa.js               # Connection scan algorithm (implemented, not active – GraphHopper handles PT routing)
+│   │   ├── motis.js             # MOTIS API client
+│   │   ├── graphhopper.js       # GraphHopper fallback client
+│   │   ├── csa.js               # Connection scan algorithm (implemented, not active – MOTIS handles PT routing)
 │   │   ├── graph.js             # Route graph construction
 │   │   ├── multimodal.js        # Multi-modal routing logic
-│   │   ├── graphhopper.js       # GraphHopper API client
 │   │   └── geo.js               # Geographic utilities
 │   └── ui/
 │       ├── map.js               # Leaflet map setup
-│       ├── layers.js            # Map overlay layers (stops, MEVO, live vehicles)
+│       ├── layers.js            # Map overlay layers (stops, MEVO, real-time vehicles)
 │       ├── search.js            # Origin/destination search
 │       └── results.js           # Route results rendering
 ├── public/
-│   └── delays.html              # Delay predictions dashboard
+│   ├── delays.html              # Delay predictions dashboard
+│   └── status.html              # Service status page
+├── services/
+│   ├── delay/                   # Prediction API, model artifacts, training, tests
+│   └── status/                  # Dependency health API and tests
+├── docs/                        # Architecture, data, deployment, testing, limitations
 ├── dev_tools/
-│   └── scripts/
-│       ├── scrape_estimations.py
-│       ├── clean_estimations.py
-│       ├── train_delay_nn.py
-│       └── train_tree_delay_models.py
+│   └── scripts/                 # Collection, cleaning, and training scripts
 ├── tests/                       # Vitest unit and integration tests
 └── index.html
 ```
@@ -281,14 +293,12 @@ Note: the Python ML pipeline and large data artifacts are kept in the project wo
 
 | Model | MAE (seconds) | Baseline MAE | Improvement |
 |---|---|---|---|
-| LightGBM (published holdout) | 64.49 | 115.12 | +50.63 s (44.0 %) |
-| LightGBM (1–7 May) | 62.47 | 119.23 | +56.76 s (47.6 %) |
-| XGBoost (1–7 May) | 63.31 | 110.00 | +46.69 s (42.4 %) |
-| MLP (earlier snapshot) | 142.63 | 176.50 | +33.87 s (19.2 %) |
+| LightGBM (25 Oct–1 Nov 2026, gated) | 56.47 | 90.03 | +33.56 s (37.3 %) |
+| LightGBM (1–7 May 2026, gated) | 62.13 | 119.15 | +57.02 s (47.9 %) |
+| XGBoost (earlier experiment, 1–7 May 2026) | 63.31 | 110.00 | +46.69 s (42.4 %) |
+| MLP (earlier experiment) | 142.63 | 176.50 | +33.87 s (19.2 %) |
 
-¹ MLP evaluated on an earlier pre-cleaning snapshot; not directly comparable to the LightGBM/XGBoost evaluation windows below.
-
-Independent validation (November 2026) reproduced the 64.49 s published holdout at 64.61 s and measured 62.47 s on the newest 1–7 May slice. The earlier 64.35 s figure came from a 700k-row March sample with a leaky snapshot split and is not used as the headline. Live caveat: `obs_total` is approximated online; without retraining, live MAE rises to ~86 s, while retraining with the online definition or dropping `obs_total` restores ~65 s.
+Gated MAE applies the route gates (131, N16) and the |ZTM| > 1200 s passthrough; raw MAE is 57.16 s on 25 October–1 November 2026 and 62.53 s on 1–7 May 2026. The served model uses 38 features, no `obs_total`, and both gates. The XGBoost and MLP rows are earlier experiments and are not directly comparable.
 
 ### Appendix C — Data Pipeline Statistics
 
@@ -298,13 +308,17 @@ Independent validation (November 2026) reproduced the 64.49 s published holdout 
 | After deduplication | 2,187,722 |
 | REALTIME model-ready subset | 1,655,446 (1,649,557 non-outlier) |
 | Distinct Gdańsk routes | 94 |
-| Model training sample | 700,000 |
+| Model training sample (earlier model) | 700,000 |
 
-### Appendix D — Live Links and Operational Status
+### Appendix D — Public Links and Operational Status
+
+https://maps.anotherk1t.beer
 
 https://maps.anotherk1t.beer/delays
 
-Status (November 2026): frontend and dashboard online; routing and live prediction backends offline.
+https://maps.anotherk1t.beer/status.html
+
+Status (November 2026): frontend and delays dashboard online. MOTIS (port 8080), the delay API (8091), and the status API (8092) are implemented and run locally; public deployment is pending.
 
 Repository: https://github.com/anotherk1t/betterdojade
 
