@@ -6,7 +6,6 @@ coverage
 .env
 /data/
 /dev_tools/
-docs
 cloudflared.yml
 .cloudflared/
 
@@ -15,3 +14,6 @@ cloudflared.yml
 .dev.vars*
 !.dev.vars.example
 !.env.example
+
+# local demo runtime
+.demo/
