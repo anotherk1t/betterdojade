@@ -30,7 +30,7 @@ betterdojade – Multimodal Transit and Bike Route Planner for the Tri-City Regi
 |---|---|---|---|
 | Iga Rybak | 79487 | UI/UX Designer | UI/UX design and usability: sidebar layout, map layer controls, route-result presentation, responsive mobile behaviour, visual consistency, and usability review of the route-planning flow. |
 | Roman Protsenko | 78551 | Backend / Integration Developer | Implemented the MEVO GBFS availability integration (station_status feed, 60-second cache, concurrent-fetch guard), availability-aware multimodal routing, availability badges, XSS-safe rendering, and Vitest coverage; addressed code-review feedback and maintained the feature branch. |
-| Yan Bahrou | 82091 | Team Lead / Data Engineer | Team lead and data engineer: project coordination, frontend architecture, MOTIS routing integration, Cloudflare Workers deployment, ZTM/MEVO data collection and cleaning, ML model training and evaluation (NN, LightGBM, XGBoost), delay prediction service, delays dashboard, testing and CI. |
+| Yan Bahrou | 82091 | Team Lead / Data Engineer | Team lead and data engineer: project coordination, frontend architecture, routing-engine evaluation (MOTIS and GraphHopper), Cloudflare Workers deployment, ZTM/MEVO data collection and cleaning, ML model training and evaluation (NN, LightGBM, XGBoost), delay prediction service, delays dashboard, testing and CI. |
 
 ### 4. Project Objective
 
@@ -100,7 +100,7 @@ Integration of the Leaflet.js map library with a custom sidebar UI for input, ro
 
 Multi-modal routing via MOTIS using an OpenStreetMap extract and Gdańsk, Gdynia, SKM, and Polregio GTFS feeds, supporting transit-only, bike-only, walk, and combined transit + bike routes. GraphHopper is retained as a fallback engine.
 
-Overlay layers for transit stops, MEVO stations, train stations, and real-time vehicle positions.
+Overlay layers for transit stops, MEVO stations, train stations, and vehicle positions.
 
 Own-bike mode toggle allowing users to plan routes using their personal bicycle alongside public transit.
 
@@ -144,13 +144,13 @@ ML modelling strategy:
 
 | Phase | Activities | Status |
 |---|---|---|
-| Phase 1 – Research & setup | Requirements analysis, ZTM/MEVO API research, MOTIS setup, Vite + Cloudflare project scaffolding | Complete |
-| Phase 2 – Frontend MVP | Leaflet map, origin/destination input, MOTIS routing, transit stop and MEVO station layers | Complete |
+| Phase 1 – Research & setup | Requirements analysis, ZTM/MEVO API research, routing-engine evaluation, Vite + Cloudflare project scaffolding | Complete |
+| Phase 2 – Frontend MVP | Leaflet map, origin/destination input, GraphHopper routing, transit stop and MEVO station layers | Complete |
 | Phase 3 – Data collection | Scraper deployment on remote host, continuous polling of departures and GPS positions | Complete |
 | Phase 4 – Data cleaning | Deduplication pipeline, status-aware filtering, midnight-wraparound fix, QA report | Complete |
 | Phase 5 – ML model training | Neural network, LightGBM, XGBoost training and evaluation; route-level backtesting | Complete |
 | Phase 6 – Prediction service | Python prediction service (port 8091); delays dashboard with prediction table and backtest section | Complete |
-| Phase 7 – Polishing & deployment | MEVO availability API (PR #3), real-time vehicle tracking, on-time departure filtering, status service (port 8092), CI via GitHub Actions | Implemented (PR #3 pending merge; backend public deployment pending) |
+| Phase 7 – Polishing & deployment | MEVO availability API (PR #3), vehicle position tracking, on-time departure filtering, status service (port 8092), CI via GitHub Actions | Implemented (PR #3 pending merge; backend public deployment pending) |
 
 The project followed the planned schedule. Phase 4–5 (data work) took longer than initially estimated due to the volume of data requiring cleaning (~41.58 M raw rows) and the iterative nature of feature engineering. Finalisation continues through January 2027, with a target submission date of 22 January 2027.
 
@@ -162,7 +162,7 @@ A working multimodal route planner deployed at https://maps.anotherk1t.beer, wit
 
 Routing engine: MOTIS imported the Tri-City network in 3.52 s with 842 MB peak memory and a 151 MB data directory; server memory was 107.5 MB idle and 175 MB after queries. GraphHopper's import peaked at 4.53 GiB and took about 38 s, with 2.3–2.8 GB runtime memory. MOTIS handled transit, bike, walk, and multimodal queries, and Gdańsk GTFS-RT matched 250/250 entities.
 
-Map layers for MEVO docking stations, train stations, and real-time vehicle positions, plus a transit-stop layer backed by a bundled ZTM stop snapshot.
+Map layers for MEVO docking stations, train stations, and vehicle positions, plus a transit-stop layer backed by a bundled ZTM stop snapshot.
 
 Multi-modal routing supporting bus, tram, SKM, PKM, Polregio, MEVO bikes, and own bike, with mode icons and formatted leg descriptions in route results.
 
@@ -264,15 +264,14 @@ betterdojade/
 │   ├── main.js                  # Application entry point
 │   ├── style.css
 │   ├── routing/
-│   │   ├── motis.js             # MOTIS API client
-│   │   ├── graphhopper.js       # GraphHopper fallback client
-│   │   ├── csa.js               # Connection scan algorithm (implemented, not active – MOTIS handles PT routing)
+│   │   ├── graphhopper.js       # GraphHopper client (MOTIS migration target)
+│   │   ├── csa.js               # Connection scan algorithm (implemented, not active – routing engine handles PT)
 │   │   ├── graph.js             # Route graph construction
 │   │   ├── multimodal.js        # Multi-modal routing logic
 │   │   └── geo.js               # Geographic utilities
 │   └── ui/
 │       ├── map.js               # Leaflet map setup
-│       ├── layers.js            # Map overlay layers (stops, MEVO, real-time vehicles)
+│       ├── layers.js            # Map overlay layers (stops, MEVO, vehicle positions)
 │       ├── search.js            # Origin/destination search
 │       └── results.js           # Route results rendering
 ├── public/
