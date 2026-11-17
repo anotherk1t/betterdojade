@@ -37,6 +37,29 @@ python3 -m venv .venv-demo
 
 The script uses `.venv-demo/bin/python` automatically when it exists.
 
+## Homeserver delay backend
+
+The delay service can run on the homeserver instead of the local machine. The
+frontend still reaches it through a local port:
+
+```bash
+./scripts/tunnel.sh start
+DELAY_REMOTE=1 ./scripts/demo.sh start --open
+```
+
+`tunnel.sh` opens an SSH tunnel to `yan@192.168.0.129` and forwards
+`127.0.0.1:8091`. The remote service reads snapshots from
+`/home/yan/bikerouter/data/estimations` and serves the packaged model.
+
+Check or stop it:
+
+```bash
+./scripts/tunnel.sh status
+./scripts/tunnel.sh stop
+```
+
+Set `HOMESERVER` or `DELAY_PORT` to override the target or port.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -46,6 +69,7 @@ The script uses `.venv-demo/bin/python` automatically when it exists.
 | `STATUS_PORT` | `8092` | Status API |
 | `MOTIS_PORT` | `8080` | MOTIS API |
 | `DELAY_ESTIMATIONS` | `data/estimations_demo`, then `data/estimations` | Departure snapshots |
+| `DELAY_REMOTE` | `0` | Skip the local delay service and use the tunnel/remote one |
 | `GTFS_DIR` | `data/gtfs`, then `data` | GTFS archives for the status check |
 | `MOTIS_BIN` | unset | Absolute path to the `motis` binary |
 | `MOTIS_DATA` | `data/motis-data` | MOTIS data directory |

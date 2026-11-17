@@ -161,7 +161,13 @@ start_demo() {
 
     local py=""
     py="$(python_bin)"
-    if [ -d "$ROOT/services/delay" ] && [ -n "$py" ] && python_has_delay_deps "$py"; then
+    if [ "${DELAY_REMOTE:-0}" = "1" ]; then
+        if curl -fsS --max-time 3 "http://127.0.0.1:$DELAY_PORT/healthz" >/dev/null 2>&1; then
+            say "  delay service remote at http://127.0.0.1:$DELAY_PORT"
+        else
+            warn "delay service is marked remote but http://127.0.0.1:$DELAY_PORT is not healthy; run scripts/tunnel.sh start"
+        fi
+    elif [ -d "$ROOT/services/delay" ] && [ -n "$py" ] && python_has_delay_deps "$py"; then
         if [ -d "$DELAY_ESTIMATIONS" ] && [ -n "$(ls -A "$DELAY_ESTIMATIONS" 2>/dev/null)" ]; then
             start_cmd delay "$py" "$ROOT/services/delay/delay_service.py" \
                 --models "$ROOT/services/delay/model" \
