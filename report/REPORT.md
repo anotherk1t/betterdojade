@@ -186,7 +186,7 @@ Route-level analysis: 88 of 89 routes beat ZTM on 25 October–1 November 2026; 
 
 Final validation (November 2026): the served model was retrained on September–October 2026 snapshots with priors and encoders built from pre-holdout data only. The May window was fully out-of-time, and the October gain did not reduce May accuracy.
 
-Operational status (November 2026): the frontend and delays dashboard are online at https://maps.anotherk1t.beer and https://maps.anotherk1t.beer/delays. MOTIS, the delay API, and the status API are implemented and run locally on ports 8080, 8091, and 8092; public deployment is pending. A local demo runner (`scripts/demo.sh`) starts the frontend and available services.
+Operational status (November 2026): the frontend and delays dashboard are online at https://maps.anotherk1t.beer and https://maps.anotherk1t.beer/delays. The delay API runs as a systemd user service on the data-collection host and serves about 1,900 predictions; MOTIS and the status API run locally for development. Public deployment of the backend services is pending. A local demo runner (`scripts/demo.sh`) starts the frontend and available services.
 
 ### 6. Risk Analysis
 
