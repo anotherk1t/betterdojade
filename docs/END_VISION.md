@@ -115,39 +115,25 @@ Guardrails:
 - handle pedestrian-only destinations explicitly;
 - label bike routing as beta in the UI.
 
-Shared task: **refresh the GTFS feeds**. The current feeds cover March 2026 and are expired for a November demo; route queries otherwise return walk-only.
+Shared task: **refresh the GTFS feeds**. The Gdańsk feed is valid only for a short window (the 17 November 2026 download expires on 1 December 2026), so refresh it before every demo; expired feeds produce walk-only routes.
 
 ### 3.3 Delay backend
 
-The neural network is not the winner. Independent validation (November 2026) confirmed the LightGBM result:
+The neural network is not the winner. The served model is a 38-feature LightGBM with an L1 objective, route/stop/vehicle-service priors, and no `obs_total`.
 
-| Evaluation window | LightGBM MAE | ZTM MAE | Gain |
+| Evaluation window | Model MAE | ZTM MAE | Gain |
 |---|---:|---:|---:|
-| Published holdout (21–29 Apr) | 64.49 s | 115.12 s | 50.63 s (44.0 %) |
-| Newest slice (1–7 May) | 62.47 s | 119.23 s | 56.76 s (47.6 %) |
-| Retrained through 29 Apr | 63.58 s | 109.70 s | 46.12 s (42.0 %) |
+| 25 Oct – 1 Nov 2026, gated | **56.47 s** | 90.03 s | 33.56 s (37.3 %) |
+| 1 – 7 May 2026, gated | **62.13 s** | 119.15 s | 57.02 s (47.9 %) |
 
-The old 64.35 s vs 99.71 s figure came from a 700k-row March sample with a leaky snapshot split; it should not be the headline.
+Raw MAE without gates is 57.16 s and 62.53 s.
 
-**Latest window (25 Oct–1 Nov 2026):**
+- **88 of 89 October routes win**; the only loss is route 131.
+- The old 0–5 min loss is now a win: 28.03 s vs ZTM 32.82 s (+4.80 s).
 
-| Metric | LightGBM | ZTM |
-|---|---:|---:|
-| MAE | **67.51 s** | 90.03 s |
-| RMSE | 121.09 | 151.65 |
-| Route wins | **67/89** | 22 losses |
+**Guardrails:** route gates `131` and `N16`, plus passthrough to ZTM when `|ZTM| > 1200 s`.
 
-- Relative gain is 25.0 %, lower than May because ZTM itself improved from 119.2 s to 90.0 s.
-- The model loses at **0–5 min** by 2.42 s, but wins at 5–15 (+14.28 s) and 15–30 (+35.05 s).
-- `obs_total` skew is small in the October regime (+0.75 s) because there are few >30 min leads; at long leads it is large (May online ~86 s). Retraining with the online definition or dropping `obs_total` gives ~58 s on May and ~59.5 s on October.
-- Live predictor is healthy: 2,212–2,396 predictions, 63 routes, sane model-vs-ZTM divergence. But the collector now writes every 5 min, so predictions refresh every ~5 min instead of 60 s.
-
-**Recommendation: shadow/limited hosting now, not primary.**
-
-- Gate lead times <5 min and the worst routes to ZTM: 131, 307, 256, 179, 269, 176, 166, 213, 123, 911.
-- Restore the 90 s collector cadence.
-- Retrain on recent data with the online `obs_total` definition, or drop `obs_total`.
-- Then promote route by route.
+**Recommendation: shadow/limited hosting, then promote route by route.** Refresh the model monthly (vocab, priors, training config, gates) and keep the backtest dashboard current.
 
 This is a strong backend deliverable and fits the “better than official” story without training a new model family.
 
