@@ -167,6 +167,8 @@ start_demo() {
         else
             warn "delay service is marked remote but http://127.0.0.1:$DELAY_PORT is not healthy; run scripts/tunnel.sh start"
         fi
+    elif curl -fsS --max-time 3 "http://127.0.0.1:$DELAY_PORT/healthz" >/dev/null 2>&1; then
+        say "  delay service already responding at http://127.0.0.1:$DELAY_PORT"
     elif [ -d "$ROOT/services/delay" ] && [ -n "$py" ] && python_has_delay_deps "$py"; then
         if [ -d "$DELAY_ESTIMATIONS" ] && [ -n "$(ls -A "$DELAY_ESTIMATIONS" 2>/dev/null)" ]; then
             start_cmd delay "$py" "$ROOT/services/delay/delay_service.py" \
