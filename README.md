@@ -19,42 +19,66 @@ This project was built to solve these personal frustrations with the current sta
 
 ## Features
 - Multi-modal route planning integrating public transit and bike networks.
+- Delay predictions with a public backtest dashboard.
+- Dependency status page for routing, GTFS, GTFS-RT, MEVO, and the delay service.
 - Dockerized setup for quick local development.
-- Uses GraphHopper and Leaflet for routing and map visualization.
+- MOTIS routing backend, with a GraphHopper fallback, and Leaflet map visualization.
 
 ## Project Status
 
-The implementation project was completed in June 2026. The frontend is deployed at
+The implementation project continues through January 2027. The frontend is deployed at
 [https://maps.anotherk1t.beer](https://maps.anotherk1t.beer), and the delay-analysis dashboard is at
 [https://maps.anotherk1t.beer/delays](https://maps.anotherk1t.beer/delays).
 
-At the time of final verification (November 2026), the routing backend and the delay
-prediction API are offline. The frontend, map layers, public data, test suite, and static backtest
-results remain available. A local demo can be run by starting the Tri-City GraphHopper instance on
-port 8989 and then running `npm run dev`.
+MOTIS is the selected routing engine. The MOTIS client, delay prediction service, and status
+service are implemented and run locally; public deployment is pending. The current frontend still
+uses the GraphHopper client until the MOTIS migration lands, and GraphHopper remains a fallback.
 
 Known gaps:
 - The MEVO GBFS availability integration is implemented on the
   [`feat/mevo-availability-api`](https://github.com/anotherk1t/betterdojade/pull/3) feature branch and
   is not merged into `main`; the production build uses the bundled station snapshot.
-- Route calculation requires the external routing service.
+- Route calculation requires an external routing service.
 - The large ML dataset and training artifacts are kept locally; the repository contains the
-  application, tests, and public data needed to run the frontend.
+  application, tests, public data, and the packaged delay model.
 
 ## Future Work
 - Merge and productionise the MEVO availability integration.
-- **Enhanced UI/UX**: Further polish the route-planning flow and accessibility.
-- **Tri-City Vehicle Tracking**: Continue improving vehicle tracking.
-- **Scooter ride sharing support**: Real-time availability of scooters from various operators.
-- **Predictive Analytics**: Extend the delay model with online retraining and route-gated rollout.
-- **Money-Saving Route Finder**: Route optimization across ZTM, ZKM, SKM, and Polregio tariffs.
-- **Crowd prediction**: Predict crowding from historical data and time of day.
+- Complete the MOTIS client migration and deploy the routing backend.
+- Improve route planning accessibility and mobile polish.
+- Extend the delay model with online retraining and a wider gated rollout.
+- Add Tri-City tariff comparison.
+- Predict crowding from historical data and time of day.
 
-## GraphHopper Integration
-This application heavily relies on an external [GraphHopper](https://github.com/graphhopper/graphhopper) routing engine to calculate multimodal routes. 
-- betterdojade expects a GraphHopper instance (configured with the `pt` public transit module and Tri-City GTFS data) to be running alongside it.
-- **Vite Proxy**: In development mode, Vite automatically proxies all requests made to `/graphhopper/*` directly to `http://localhost:8989` (or the Docker host), avoiding any CORS issues.
-- **Routing Modules**: The logic for interacting with GraphHopper's Route and PT APIs is encapsulated in `src/routing/graphhopper.js` and `src/routing/multimodal.js`.
+## Routing Backend
+
+MOTIS is the selected routing engine for the Tri-City network. It handles transit, bike, walk, and
+multimodal queries with a much smaller memory footprint than GraphHopper:
+
+| Metric | GraphHopper | MOTIS |
+|---|---:|---:|
+| Import peak RSS | 4.53 GiB | 842 MB |
+| Server idle RSS | 2.29 GiB | 107.5 MB |
+| Server under load | 2.84 GiB | 175 MB |
+
+The migration is tracked on `roman/motis-routing`. GraphHopper remains available as a fallback:
+- betterdojade can use a GraphHopper instance configured with the `pt` public transit module and
+  Tri-City GTFS data.
+- **Vite proxy**: in development, requests to `/graphhopper/*` are proxied to
+  `http://localhost:8989` (or the Docker host).
+- **Routing modules**: the GraphHopper client lives in `src/routing/graphhopper.js`; the
+  multimodal logic is in `src/routing/multimodal.js`.
+
+## Local Demo
+
+```bash
+python3 -m venv .venv-demo
+.venv-demo/bin/pip install -r services/delay/requirements.txt
+./scripts/demo.sh start --open
+```
+
+The script starts the frontend, delay service, status service, and MOTIS when the required paths are
+configured. See [`docs/DEMO.md`](docs/DEMO.md) for the five-minute runbook.
 
 ## Prerequisites
 - Node.js (v22.12+)
