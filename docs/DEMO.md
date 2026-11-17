@@ -77,6 +77,9 @@ Rehearse this exact sequence twice before the final demo.
 
 Avoid setup work during the demo. Start all services beforehand and keep a backup recording ready.
 
+On `localhost`, the delays page uses `http://127.0.0.1:8091/predictions` automatically.
+Override it with `?api=http://host:8091/predictions` or `window.DELAYS_API_URL`.
+
 ## Before the demo
 
 1. Refresh the Gdańsk GTFS feed. The current feed has a short validity window and expires.
