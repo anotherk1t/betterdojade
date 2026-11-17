@@ -7,7 +7,9 @@ Project documentation for betterdojade.
 | `ARCHITECTURE.md` | System components and data flow |
 | `DATA.md` | Data sources, refresh policy, retention |
 | `DEPLOYMENT.md` | Local and hosted setup |
+| `DEMO.md` | Five-minute demo runbook |
 | `TESTING.md` | Test strategy and CI |
+| `PRESENTATION.md` | Final presentation outline and speaker notes |
 | `LIMITATIONS.md` | Known gaps and constraints |
 | `END_VISION.md` | Semester scope and milestones |
 | `HANDOVER/` | Task handovers per teammate |
