@@ -186,7 +186,7 @@ Route-level analysis: 88 of 89 routes beat ZTM on 25 October–1 November 2026; 
 
 Final validation (November 2026): the served model was retrained on September–October 2026 snapshots with priors and encoders built from pre-holdout data only. The May window was fully out-of-time, and the October gain did not reduce May accuracy.
 
-Operational status (November 2026): the frontend and delays dashboard are online at https://maps.anotherk1t.beer and https://maps.anotherk1t.beer/delays. MOTIS, the delay API, and the status API are implemented and run locally on ports 8080, 8091, and 8092; public deployment is pending. The system can be demonstrated locally by starting MOTIS on port 8080 and running the Vite development server.
+Operational status (November 2026): the frontend and delays dashboard are online at https://maps.anotherk1t.beer and https://maps.anotherk1t.beer/delays. MOTIS, the delay API, and the status API are implemented and run locally on ports 8080, 8091, and 8092; public deployment is pending. A local demo runner (`scripts/demo.sh`) starts the frontend and available services.
 
 ### 6. Risk Analysis
 
@@ -315,7 +315,7 @@ https://maps.anotherk1t.beer
 
 https://maps.anotherk1t.beer/delays
 
-https://maps.anotherk1t.beer/status.html
+Status page (local demo): http://127.0.0.1:5173/status.html?api=http://127.0.0.1:8092
 
 Status (November 2026): frontend and delays dashboard online. MOTIS (port 8080), the delay API (8091), and the status API (8092) are implemented and run locally; public deployment is pending.
 
