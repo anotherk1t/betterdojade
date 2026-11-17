@@ -37,8 +37,9 @@
   input[type=search]{background:var(--panel2);border:1px solid var(--line);border-radius:8px;
     color:var(--txt);padding:7px 11px;font-size:14px;min-width:200px}
   .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px}
-  .live .dot{background:var(--ontime)}
+  .feed-ok .dot{background:var(--ontime)}
   .stale .dot{background:var(--late)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
   .muted{color:var(--muted)} .small{font-size:13px}
   .tablewrap{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:10px}
   .tablewrap thead th{position:sticky;top:0;background:var(--panel2)}
@@ -60,7 +61,7 @@
   <section class="card">
     <h2>Recent departures — model vs ZTM</h2>
     <div class="controls">
-      <span id="status" class="stale small"><span class="dot"></span><span class="muted">Feed status:</span> <span id="statustxt">connecting…</span></span>
+      <span id="status" class="stale small"><span class="dot"></span><span id="statustxt">connecting…</span></span>
       <input id="filter" type="search" aria-label="Filter departures by line or destination" placeholder="filter by line or destination…">
       <span class="muted small" id="shown"></span>
     </div>
@@ -93,8 +94,8 @@
         <table id="wins"><tbody></tbody></table>
       </div>
       <div style="flex:1;min-width:260px">
-        <h2 style="font-size:14px">Route planning (schedule only)</h2>
-        <p class="muted small">For a future trip there's no feed data, so the model uses schedule patterns vs assuming on-time:</p>
+        <h2 style="font-size:14px">Route planning (schedule-based)</h2>
+        <p class="muted small">For a future trip there's no current signal, so the model uses schedule patterns vs assuming on-time:</p>
         <table id="planning"><thead><tr><th>Lead</th><th class="num">Model</th><th class="num">On-time</th><th class="num">Gain</th></tr></thead><tbody></tbody></table>
       </div>
     </div>
@@ -103,7 +104,10 @@
 </main>
 
 <script>
-const PREDICT_URL = 'https://delays.anotherk1t.beer/predictions';
+const params = new URLSearchParams(location.search);
+const localApi = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const PREDICT_URL = window.DELAYS_API_URL || params.get('api') ||
+  (localApi ? 'http://127.0.0.1:8091/predictions' : 'https://delays.anotherk1t.beer/predictions');
 const REFRESH_MS = 60000;
 let rows = [], sortKey = 'lead_time_min', sortDir = 1, filter = '';  // default: soonest-departing first
 
@@ -159,11 +163,11 @@ async function loadLive(){
       lead_time_min: num(p.lead_time_min), ztm_delay_s: num(p.ztm_delay_s),
       model_final_s: num(p.model_final_s), divergence_s: num(p.divergence_s),
     }));
-    st.className='live small'; tx.textContent = `ok · ${rows.length} departures · updated periodically`;
+    st.className='feed-ok small'; tx.textContent = `Feed status · ${rows.length} departures · updated periodically`;
     document.getElementById('banner').style.display='none';
     renderLive();
   }catch(e){
-    st.className='stale small'; tx.textContent='feed unavailable';
+    st.className='stale small'; tx.textContent='prediction feed unavailable';
     const b=document.getElementById('banner');
     b.style.display='block';
     b.textContent='Predictions are temporarily unavailable ('+e.message+'). The backtest results below are still shown.';
@@ -191,7 +195,7 @@ async function loadSummary(){
       <tr><td>${esc(b.label)}</td><td class="num">${b.model.toFixed(0)}s</td>
       <td class="num muted">${b.base.toFixed(0)}s</td><td class="num gain">+${b.gain.toFixed(0)}s</td></tr>`).join('');
     document.getElementById('footer').textContent =
-      `Backtest generated ${s.generated}. Prediction model uses recent observation history (in-progress trips); planning model uses schedule patterns only.`;
+      `Backtest generated ${s.generated}. Prediction model uses recent history (in-progress trips); planning model uses schedule patterns only.`;
   }catch(e){ /* summary optional */ }
 }
 
