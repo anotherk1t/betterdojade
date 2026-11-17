@@ -56,7 +56,7 @@ def build_departures(data: Path, work: Path, manifest: Path, jobs: int) -> None:
     import multiprocessing as mp
 
     files = read_manifest(manifest)
-    files = files[files.group.isin(["recent", "long"])].reset_index(drop=True)
+    files = files[files.group.isin(["recent", "long", "current"])].reset_index(drop=True)
     parts = work / "dep_parts"
     parts.mkdir(parents=True, exist_ok=True)
     blocks = [files.iloc[i:i + 120] for i in range(0, len(files), 120)]
@@ -92,7 +92,8 @@ def _dep_block(args):
     bad = 0
     for rel, group, snap_ms in block.itertuples(index=False):
         try:
-            with gzip.open(data / rel, "rt") as fh:
+            opener = gzip.open if rel.endswith(".gz") else open
+            with opener(data / rel, "rt") as fh:
                 payload = json.load(fh)
         except (OSError, json.JSONDecodeError):
             bad += 1

@@ -6,10 +6,12 @@ timestamps remotely; it never parses the data there. The output is a manifest
 for `rsync --files-from`.
 
 Selection:
-  * departures, recent window: every snapshot in the last 14 days of the
-    departures archive (the feed stops on 2026-11-01);
-  * departures, long window: one snapshot every 2 hours across the rest of
-    the archive, for seasonal coverage;
+  * departures, historical recent window: every gzipped snapshot in the last
+    14 days of that archive (it stops on 2026-11-01);
+  * departures, historical long window: one gzipped snapshot every 2 hours
+    across the rest of the archive, for seasonal coverage;
+  * departures, current window: every uncompressed snapshot in the last 7
+    days (11-17 November 2026, about 5-minute cadence);
   * alerts: one snapshot per hour across the whole archive;
   * GPS: the full GPS archive (it only covers six days);
   * GTFS-RT trip updates: the last five days, full cadence.
@@ -27,17 +29,19 @@ import glob, json, os, sys
 base = sys.argv[1]
 out = {}
 patterns = {
-    "departures": ("estimations", "departures_*.json.gz"),
-    "gps": ("estimations", "gps_positions_*.json"),
-    "alerts": ("alerts", "alerts_*.json"),
-    "delays": ("delays", "trip_updates_*.pb"),
+    "departures": [("estimations", "departures_*.json.gz"),
+                   ("estimations", "departures_*.json")],
+    "gps": [("estimations", "gps_positions_*.json")],
+    "alerts": [("alerts", "alerts_*.json")],
+    "delays": [("delays", "trip_updates_*.pb")],
 }
-for kind, (sub, pat) in patterns.items():
+for kind, specs in patterns.items():
     rows = []
-    for f in sorted(glob.glob(os.path.join(base, sub, pat))):
-        stem = os.path.basename(f).rsplit(".", 2)[0]
-        rows.append((int(stem.split("_")[-1]), os.path.relpath(f, base)))
-    out[kind] = rows
+    for sub, pat in specs:
+        for f in glob.glob(os.path.join(base, sub, pat)):
+            stem = os.path.basename(f).rsplit(".", 2)[0]
+            rows.append((int(stem.split("_")[-1]), os.path.relpath(f, base)))
+    out[kind] = sorted(rows)
 json.dump(out, sys.stdout)
 """
 
@@ -69,6 +73,7 @@ def main() -> None:
     ap.add_argument("--data", default="/home/yan/bikerouter/data")
     ap.add_argument("--out", default="sample_manifest.txt")
     ap.add_argument("--recent-days", type=int, default=14)
+    ap.add_argument("--current-days", type=int, default=7)
     ap.add_argument("--gps-days", type=int, default=7)
     ap.add_argument("--rt-days", type=int, default=5)
     args = ap.parse_args()
@@ -83,11 +88,15 @@ def main() -> None:
     data = {k: [tuple(x) for x in v] for k, v in json.loads(raw).items()}
 
     dep = data["departures"]
-    dep_last = dep[-1][0]
+    dep_gz = [r for r in dep if r[1].endswith(".json.gz")]
+    dep_json = [r for r in dep if r[1].endswith(".json")]
+    dep_last = dep_gz[-1][0]
     recent_start = dep_last - args.recent_days * DAY
-    recent = [r for r in dep if r[0] >= recent_start]
-    older = [r for r in dep if r[0] < recent_start]
+    recent = [r for r in dep_gz if r[0] >= recent_start]
+    older = [r for r in dep_gz if r[0] < recent_start]
     long_sample = pick_buckets(older, older[0][0], recent_start, 2 * HOUR)
+    current_start = dep_json[-1][0] - args.current_days * DAY
+    current = [r for r in dep_json if r[0] >= current_start]
 
     gps = data["gps"]
     gps_start = gps[-1][0] - args.gps_days * DAY
@@ -104,6 +113,7 @@ def main() -> None:
     for group, rows in (
         ("recent", recent),
         ("long", long_sample),
+        ("current", current),
         ("gps", gps_sample),
         ("alerts", alert_sample),
         ("gtfsrt", rt_sample),
@@ -114,13 +124,15 @@ def main() -> None:
     out = Path(args.out)
     out.write_text("\n".join(lines) + "\n")
 
-    print(f"departures recent : {len(recent):>6} files")
+    print(f"departures recent : {len(recent):>6} files (gzipped, 91 s)")
     print(f"departures long   : {len(long_sample):>6} files (2 h buckets)")
+    print(f"departures current: {len(current):>6} files (uncompressed, 5 min)")
     print(f"gps               : {len(gps_sample):>6} files")
     print(f"alerts            : {len(alert_sample):>6} files (1 h buckets)")
     print(f"trip updates      : {len(rt_sample):>6} files")
     print(f"total             : {len(lines):>6} files")
     print(f"recent window     : {recent_start} .. {dep_last}")
+    print(f"current window    : {current_start} .. {dep_json[-1][0]}")
 
 
 if __name__ == "__main__":

@@ -1,28 +1,35 @@
 # Gdańsk Transit, Measured
 
-**What 17.5 million departures say about punctuality, ghost buses, and the 4 p.m. peak**
+**What 17.5 million departures say about punctuality, ghost buses, and the
+4 p.m. peak — plus a six-day reality check**
 
 A data note for the betterdojade project. All numbers below come from the
 collected ZTM Gdańsk feeds, not from a running production service.
 
 ## Method
 
-The sample is 25,542 files (3.1 GB) copied from the collector host:
+The sample is 27,251 files (6.9 GB) copied from the collector host:
 
 | Feed | Files | What was kept | Window |
 |---|---:|---|---|
-| Departures, full cadence | 13,268 | every snapshot | 18 Oct – 1 Nov 2026 |
-| Departures, long run | 2,659 | one snapshot every 2 hours | 7 Mar – 18 Oct 2026 |
-| Alerts | 5,518 | one snapshot per hour | 19 Mar – 17 Nov 2026 |
-| GPS positions | 1,699 | the full GPS archive | 11 – 17 Nov 2026 |
+| Departures, historical full cadence | 13,268 | every gzipped snapshot (~91 s) | 18 Oct – 1 Nov 2026 |
+| Departures, historical long run | 2,659 | one snapshot every 2 hours | 7 Mar – 18 Oct 2026 |
+| Departures, current | 1,703 | every uncompressed snapshot (~5 min) | 11 – 17 Nov 2026 |
+| Alerts | 5,519 | one snapshot per hour | 19 Mar – 17 Nov 2026 |
+| GPS positions | 1,704 | the full GPS archive | 11 – 17 Nov 2026 |
 | GTFS-RT trip updates | 2,398 | full cadence | 12 – 17 Nov 2026 |
 
-The departure files contain 101,411,425 observations. They collapse to
-17,458,115 unique departure events with at least one pre-scheduled
-observation, identified by `(trip, stop, theoretical time)`. The
-full-cadence window contributes 3,520,118 events; after removing
-terminal arrivals, 3,358,139 remain. That rider-facing set is the basis for
-most findings.
+The historical gzipped files contain 101,411,425 observations and collapse to
+17,458,115 unique departure events with at least one pre-scheduled observation,
+identified by `(trip, stop, theoretical time)`. The historical full-cadence
+window contributes 3,520,118 events; after removing terminal arrivals,
+3,358,138 remain. The current uncompressed files add 8,960,790 observations,
+1,366,047 events, and 1,295,151 rider-facing departures.
+
+The two regimes are kept separate. The current collector writes every five
+minutes, not every 91 seconds, and its window has a different calendar and a
+missing Thursday afternoon. Mixing the regimes would silently change the
+measurement.
 
 Delay is the last `delayInSeconds` observed strictly before the scheduled
 time. Times are localised to Europe/Warsaw. “Terminal arrivals excluded” means
@@ -31,6 +38,9 @@ not a wait a boarding passenger experiences. The long-run sample is used only
 for seasonal shape, never for precise tails.
 
 ## Findings
+
+The findings in this section use the historical 14-day window. The current
+window is checked separately in “Does it still hold?”.
 
 ### 1. The network is mostly on time; one departure in 25 is badly late
 
@@ -174,7 +184,7 @@ countdown.
 
 ### 9. Bunching is rare — except on the replacement lines
 
-**0.50 % of 1.41 million eligible pairs arrived within two minutes of each
+**0.51 % of 1.41 million eligible pairs arrived within two minutes of each
 other. M32: 2.9 %. T8: 2.6 %.**
 
 A pair is eligible when two departures of the same route, stop, and headsign
@@ -269,6 +279,49 @@ city — delays, emergency reroutes, and stops that quietly stop being served.
 *Caveat:* the sample is one alert snapshot per hour, and the same alert can
 persist for days. Counts are deduplicated by URL, not by affected trip.
 
+## Does it still hold?
+
+The current uncompressed archive covers **11–17 November 2026** at a nominal
+five-minute cadence. It is a reality check, not a replacement: 6.2 days instead
+of 14, 1,295,151 rider-facing departures instead of 3.36M, the 11 November
+public holiday, and a **10.4-hour hole on Thursday 12 November, 11:00–21:00**.
+That hole removes exactly the afternoon that produced the historical 4 p.m.
+peak. One measurement difference also matters: historical finals are on average
+1.2 minutes before departure; current finals are 3.0 minutes before, because of
+the coarser cadence. The current numbers are therefore a slightly earlier
+snapshot, not a perfect like-for-like final.
+
+| Metric | Historical, 18 Oct – 1 Nov | Current, 11 – 17 Nov | Read |
+|---|---:|---:|---|
+| Rider-facing departures | 3,358,138 | 1,295,151 | 6.2 days, not 14 |
+| Mean / p90 delay | 101 / 306 s | 67 / 234 s | Lower, but not like-for-like |
+| Median delay | 22 s | 8 s | Lower |
+| Over 10 minutes | 3.9 % | 2.4 % | Lower |
+| Tram mean / over 10 min | −2.7 s / 0.4 % | −18.0 s / 0.4 % | Holds |
+| Bus mean / over 10 min | 152 s / 6.8 % | 107 s / 4.2 % | Holds; gap survives |
+| Route 262 mean / over 10 min | 407 s / 25.1 % | 251 s / 15.9 % | Still bad, no longer last: 4th of 167 by mean |
+| Route 131 mean / N16 mean | 15.1 s / 76 s | 0.2 s / 61 s | Holds; N16 has only 482 events |
+| Thursday 16:00 mean | 454 s | n/a | Untestable: Thursday afternoon is missing |
+| Phantom ETAs, network | 0.18 % | 0.05 % | Lower |
+| Phantom ETAs, route 114 | 14.4 % | 0.22 % | Does not reproduce at the same rate |
+| Bunching, network / M32 / T8 | 0.51 % / 2.9 % / 2.6 % | 0.32 % / 1.8 % / 1.7 % | Direction holds; lower |
+
+The overall numbers look better, but this is not evidence of improvement. The
+current window is shorter, sampled every five minutes instead of 91 seconds,
+includes a public holiday, and is missing the single worst afternoon of its only Thursday. On the
+closest complete comparison, Friday 16:00, the current mean is 4.8 minutes
+versus 5.3 minutes on historical Fridays — close enough that the peak shape is
+plausible, but not a test of Thursday.
+
+The structural findings survive. Trams still run near schedule while buses
+carry the delay; 131 and N16 still look good for boarding passengers; route 262
+still has an unusually heavy tail, though routes 183, 138 and 212 now have
+higher means; and bunching is still rare and concentrated on M32 and T8. Two
+claims do not survive. The Thursday 16:00 peak cannot be tested here, and route
+114’s two-minute ghost falls from 14.4 % to 0.22 % — either the feed changed or
+the five-minute cadence no longer catches it. The historical findings remain
+the main body; the current window is a caveat, not a replacement.
+
 ## Bizarre corner
 
 - **A production alert titled “Test.”** Published 16 April 2026 for lines 10
@@ -278,7 +331,7 @@ persist for days. Counts are deduplicated by URL, not by affected trip.
   together: one says line 100 is suspended, the other says line 195, and both
   are tagged `["195"]` with the same “powody techniczne” text. A rider on line
   195 sees a notice that line 100 is suspended.
-- **Null Island, Gdańsk edition.** 63 of 318,619 GPS records place a vehicle at
+- **Null Island, Gdańsk edition.** 63 of 319,344 GPS records place a vehicle at
   exactly `(0, 0)`. Each one creates a phantom 6,280 km jump on the next fix;
   58 such jumps appear in six days. The buses are not teleporting to the Gulf
   of Guinea.
@@ -302,18 +355,24 @@ persist for days. Counts are deduplicated by URL, not by affected trip.
 
 ## Data-quality notes
 
-- **Sample:** 25,542 files, 3.1 GB, 101,411,425 departure observations, 17.46 M
-  unique events. The full-cadence window is 18 October – 1 November 2026; the
-  long-run sample covers 7 March – 18 October.
-- **Cadence is not the documented cadence.** The departure collector writes
-  every 91.2 seconds, not every five minutes. GTFS-RT arrives every 3.0
+- **Sample:** 27,251 files, 6.9 GB, 110.4 M departure observations: 17.46 M
+  historical events and 1.37 M current events. The historical full-cadence
+  window is 18 October – 1 November 2026; the current window is 11–17 November;
+  the long-run sample covers 7 March – 18 October.
+- **Cadence changes by regime.** The historical gzipped snapshots are 91.2
+  seconds apart. The current uncompressed snapshots are 5.0 minutes apart
+  (mean 5.4 minutes; 1,670 distinct timestamps from 1,703 files). Do not apply
+  the 91-second figure to the current collector. GTFS-RT arrives every 3.0
   minutes; GPS every 5.4 minutes.
-- **The archive stops before “today.”** The last departure snapshot is 1
-  November 2026, 08:18 local. Alerts and GTFS-RT continue to 17 November. There
-  is a nine-day hole in alerts and trip updates, 2–10 November, and GPS starts
-  only on 11 November. Departures and GPS never overlap.
-- **Terminal arrivals matter.** Naive event means include the last stop of each
-  trip: mean 2.2 minutes and 6.3 % over ten minutes, versus 1.7 minutes and
+- **Two departure regimes, with gaps.** The historical gzipped archive ends
+  1 November 2026, 08:18 local. The current uncompressed archive starts 11
+  November 13:51 local, so the departure feed has a ~10-day gap, 1–11 November.
+  Alerts and trip updates are missing 2–10 November. The current window itself
+  has a 10.4-hour hole on 12 November, 11:00–21:00, and includes the 11 November
+  public holiday. Current departures and GPS do overlap (11–17 November);
+  historical departures and GPS do not.
+- **Terminal arrivals matter.** Naive historical event means include the last
+  stop of each trip: mean 2.2 minutes and 6.3 % over ten minutes, versus 1.7 minutes and
   3.9 % for rider-facing stops. Every headline above uses the rider-facing set
   unless it says otherwise.
 - **The long-run sample is sparse.** One snapshot every two hours means only
@@ -321,8 +380,8 @@ persist for days. Counts are deduplicated by URL, not by affected trip.
   of scheduled time. Monthly comparisons use that subset and are directional
   only.
 - **Two zero-byte departure files and two empty alert files** were skipped.
-  The 337 alert count is deduplicated by URL; 5,518 hourly snapshots produced
-  1,687 alert rows because most snapshots contain no active alert.
+  The 337 alert count is deduplicated by URL; 5,519 hourly snapshots produced
+  1,688 alert rows because most snapshots contain no active alert.
 - **A small number of delay values are implausible.** The raw feed contains
   delays up to ±86,485 seconds, which look like day-boundary errors. Rows
   outside −30 minutes/+2 hours were excluded (61,567 observations, 0.06 %).

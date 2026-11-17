@@ -25,9 +25,14 @@ python3 -m venv "$PT_VENV"
 
 ## 2. Sample the archive
 
-The selection is bounded: 14 days of full-cadence departures, one departure
-snapshot every two hours for the rest of the archive, hourly alerts, all GPS,
-and the last five days of GTFS-RT. It copies about 3.1 GB.
+The selection is bounded at about 6.9 GB and 27,251 files. It keeps two
+departure regimes separate:
+
+- historical `.json.gz`: every snapshot for the last 14 days, plus one snapshot
+  every two hours for the rest of the archive;
+- current `.json`: every snapshot in the last 7 days (11–17 November 2026,
+  about five-minute cadence);
+- hourly alerts, the full GPS archive, and the last five days of GTFS-RT.
 
 ```sh
 "$PT_VENV/bin/python" analysis/00_select_sample.py \
@@ -43,7 +48,8 @@ The wrapper runs `rsync` from
 
 ## 3. Build the tables
 
-Process files one at a time; do not load the 3 GB of gzipped JSON into memory.
+Process files one at a time; do not load the 6.9 GB of mixed gzipped and plain
+JSON into memory.
 
 ```sh
 "$PT_VENV/bin/python" analysis/02_build_tables.py \
@@ -62,16 +68,27 @@ Outputs:
 
 ```sh
 "$PT_VENV/bin/python" analysis/04_findings.py
+"$PT_VENV/bin/python" analysis/06_current_check.py
 "$PT_VENV/bin/python" analysis/05_charts.py
 ```
 
-`04_findings.py` writes CSV inputs and `metrics.json` to `$PT_DATA/out/`.
-`05_charts.py` writes six 150 dpi PNGs to `docs/analysis/`.
+`04_findings.py` writes the historical CSV inputs and `metrics.json` to
+`$PT_DATA/out/`. `06_current_check.py` writes `current_comparison.csv`,
+`current_*.csv`, and `current_metrics.json`. `05_charts.py` writes six 150 dpi
+PNGs to `docs/analysis/`; the current comparison is table-only.
 
 ## Notes
 
-- The departures archive ends on 1 November 2026, so “last 14 days” is anchored
-  to the final file, not to today. If the archive grows, rerun step 2.
+- The historical gzipped archive ends on 1 November 2026, so “last 14 days” is
+  anchored to the final `.json.gz` file. The uncompressed archive starts on
+  11 November. There is a ~10-day departure gap (1–11 November), and a
+  10.4-hour hole inside the current window on 12 November (11:00–21:00).
+  If either archive grows, rerun step 2.
+- Cadence is not one number: historical `.json.gz` is sampled every ~91 seconds;
+  current `.json` is sampled every ~5 minutes. The current window has 1,703
+  files but 1,670 distinct snapshot timestamps.
+- Current departures overlap GPS (11–17 November). The historical departures
+  end before the GPS archive starts, so the two cannot be joined there.
 - The long-run sample is one snapshot every two hours. It is used for seasonal
   shape only; monthly final-delay estimates are restricted to events whose last
   observation is within five minutes of scheduled time.

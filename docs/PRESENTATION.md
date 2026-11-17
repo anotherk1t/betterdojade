@@ -105,7 +105,7 @@ Three headline findings from 3.36 million rider-facing departures:
 
 - Trams average 3 seconds early; buses 2.5 minutes late.
 - Thursday 4 p.m. is the week's worst hour: 7.6 minutes mean, 21 minutes at the 90th percentile.
-- Route 262 is the outlier at 6.8 minutes mean and 25 % over 10 minutes late; route 131 ranks 17th of 181.
+- Route 262 is the historical outlier at 6.8 minutes mean and 25 % over 10 minutes late; route 131 is punctual (17/181) but hard to predict.
 
 ![Weekday-hour delay heatmap](analysis/hour_heatmap.png)
 
