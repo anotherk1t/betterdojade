@@ -4,7 +4,8 @@
 4 p.m. peak — plus a six-day reality check**
 
 A data note for the betterdojade project. All numbers below come from the
-collected ZTM Gdańsk feeds, not from a running production service.
+collected ZTM Gdańsk feeds, not from a running production service. A separate
+spring–autumn follow-up is in [SEASONAL.md](SEASONAL.md).
 
 ## Method
 
@@ -61,14 +62,19 @@ bottleneck.
 measured arrival. It is the best ground truth the archive contains, but it
 will understate a bus that keeps slipping after its scheduled time.
 
-### 2. Thursday 4 p.m. is the week’s worst hour
+### 2. In this fortnight, Thursday 4 p.m. was the worst hour
 
 **Thursday 16:00–16:59: 7.6 minutes mean, 21 minutes at the 90th percentile.**
 
 The afternoon peak is sharp and asymmetric. At 15:00 the network averages 5.0
 minutes; at 16:00 it peaks at 7.6; by 20:00 it is back near one minute. Thursday
-is the worst weekday even after removing 29 October: 2.3 minutes mean versus
-1.9 on Friday. Sunday is a different city — most hours average under a minute.
+is the worst weekday in this window even after removing 29 October: 2.3 minutes
+mean versus 1.9 on Friday. Sunday is a different city — most hours average under
+a minute.
+
+The eight-month seasonal sample in [SEASONAL.md](SEASONAL.md) shows that the
+**16:00 hour survives, but the weekday does not**: Wednesday is the worst
+autumn weekday, and the “Thursday” label is specific to this fortnight.
 
 ![Weekday-hour delay heatmap](analysis/hour_heatmap.png)
 

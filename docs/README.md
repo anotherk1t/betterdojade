@@ -7,6 +7,7 @@ Project documentation for betterdojade.
 | `ARCHITECTURE.md` | System components and data flow |
 | `DATA.md` | Data sources, refresh policy, retention |
 | `INSIGHTS.md` | Findings from the collected ZTM archive |
+| `SEASONAL.md` | Spring–autumn 2026 seasonal analysis |
 | `DEPLOYMENT.md` | Local and hosted setup |
 | `DEMO.md` | Five-minute demo runbook |
 | `TESTING.md` | Test strategy and CI |

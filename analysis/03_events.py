@@ -24,13 +24,15 @@ DATA = Path("/private/var/folders/2y/1bsn02s15h10sbtw8y9cfpk00000gn/T/opencode/p
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, default=DATA)
+    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--memory", default="8GB")
     args = ap.parse_args()
     work = args.data / "work"
     dep = work / "departures.parquet"
     out = work / "events.parquet"
     con = duckdb.connect()
-    con.execute("PRAGMA threads=8")
-    con.execute("PRAGMA memory_limit='8GB'")
+    con.execute(f"PRAGMA threads={args.threads}")
+    con.execute(f"PRAGMA memory_limit='{args.memory}'")
 
     con.execute(f"""
     CREATE TEMP VIEW obs AS

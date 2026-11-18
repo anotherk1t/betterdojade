@@ -104,14 +104,26 @@ Guardrails:
 Three headline findings from 3.36 million rider-facing departures:
 
 - Trams average 3 seconds early; buses 2.5 minutes late.
-- Thursday 4 p.m. is the week's worst hour: 7.6 minutes mean, 21 minutes at the 90th percentile.
 - Route 262 is the historical outlier at 6.8 minutes mean and 25 % over 10 minutes late; route 131 is punctual (17/181) but hard to predict.
+- ZTM’s own estimate drifts upward: 139 seconds of movement at 28 minutes out, 88 of them later.
 
-![Weekday-hour delay heatmap](analysis/hour_heatmap.png)
+![Route scatter: mean delay versus the 90th percentile](analysis/route_scatter.png)
 
 Source: ZTM Gdańsk, 18 Oct – 1 Nov 2026. Last pre-departure prediction; terminal arrivals excluded.
 
-## Slide 10 — Frontend
+## Slide 10 — What changes with the seasons
+
+From 69 sampled days, March–early November 2026:
+
+- August is the low month: 61 s mean; October 87 s (+42 %).
+- Summer weekends average 0.74 min; autumn weekdays 1.50 min.
+- The 4 p.m. peak is year-round; the “Thursday” label came from one autumn fortnight.
+
+![Monthly delay by mode](analysis/seasonal_monthly.png)
+
+Source: ZTM Gdańsk seasonal sample. Terminal arrivals excluded. One full week per month plus holidays.
+
+## Slide 11 — Frontend
 
 - Light theme by default, dark theme optional.
 - Sidebar, mode tabs, route cards, and route details.
@@ -121,7 +133,7 @@ Source: ZTM Gdańsk, 18 Oct – 1 Nov 2026. Last pre-departure prediction; termi
 
 Show one screenshot of the route result and one of the mobile layout.
 
-## Slide 11 — Testing and operations
+## Slide 12 — Testing and operations
 
 - 77 frontend tests, 46 status-service tests, 4 delay-predictor tests.
 - Production build passes.
@@ -129,7 +141,7 @@ Show one screenshot of the route result and one of the mobile layout.
 - Status page reports each dependency and its freshness.
 - One-command local demo: `./scripts/demo.sh start --open`.
 
-## Slide 12 — Demo
+## Slide 13 — Demo
 
 Five-minute sequence:
 
@@ -141,7 +153,7 @@ Five-minute sequence:
 
 Backup: recorded run and static dashboard.
 
-## Slide 13 — Limitations
+## Slide 14 — Limitations
 
 - MOTIS bike routing is beta; one known poor case is Gdańsk Główny → Brzeźno.
 - GTFS-RT covers Gdańsk only.
@@ -149,7 +161,7 @@ Backup: recorded run and static dashboard.
 - Delay model is a limited rollout with route and delay gates.
 - Public hosting of the routing and prediction services is still a deployment task.
 
-## Slide 14 — Conclusion
+## Slide 15 — Conclusion
 
 - The planner combines transit, MEVO, and own-bike routes in one interface.
 - MOTIS cuts routing memory from gigabytes to about 175 MB.
@@ -161,6 +173,7 @@ Questions.
 ## Speaker notes
 
 - Keep each slide under 45 seconds.
+- On the seasonal slide, give August versus October and the summer-weekend gap; do not repeat the “Thursday” claim.
 - Put the architecture and data slides before the model details.
 - Do not read the tables; state the conclusion and one number.
 - Run the demo from a prepared state; do not install or debug on stage.

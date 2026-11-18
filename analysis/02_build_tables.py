@@ -56,7 +56,7 @@ def build_departures(data: Path, work: Path, manifest: Path, jobs: int) -> None:
     import multiprocessing as mp
 
     files = read_manifest(manifest)
-    files = files[files.group.isin(["recent", "long", "current"])].reset_index(drop=True)
+    files = files[files.group.isin(["recent", "long", "current", "seasonal"])].reset_index(drop=True)
     parts = work / "dep_parts"
     parts.mkdir(parents=True, exist_ok=True)
     blocks = [files.iloc[i:i + 120] for i in range(0, len(files), 120)]
