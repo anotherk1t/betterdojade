@@ -14,7 +14,7 @@ Project documentation for betterdojade.
 | `PRESENTATION.md` | Final presentation outline and speaker notes |
 | `LIMITATIONS.md` | Known gaps and constraints |
 | `END_VISION.md` | Semester scope and milestones |
-| `HANDOVER/` | Task handovers per teammate |
+| `HANDOFF.md` | Current project state, remaining work, and merge order |
 | `spikes/` | Timeboxed research reports |
 | `design/` | UI references and screenshots |
 
