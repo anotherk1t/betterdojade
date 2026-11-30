@@ -45,8 +45,11 @@ guardrail (10 % unpaved filter plus a beta label).
 Our work is not pushed. The complete, merged state is:
 
 ```text
-integration/rc1   2215857   (70 commits ahead of main, 114 files)
+integration/rc1
 ```
+
+It is `origin/main` plus 114 changed files. Check the current tip with
+`git log --oneline -1 integration/rc1`.
 
 It contains `origin/main` plus all of the following, in a tested state:
 
