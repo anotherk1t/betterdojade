@@ -239,7 +239,7 @@ by deploying `integration/rc1`.
 
 ## 12. First actions
 
-1. Push `integration/rc1` and open the PRs in the order in section 3.
+1. Push `integration/rc1` for review, then open the five task PRs in the order in section 3.
 2. Refresh the GTFS feed; it expires tomorrow.
 3. Restore the public delay API.
 4. Run `./scripts/demo.sh check` on a clean checkout of `integration/rc1`.
