@@ -218,7 +218,7 @@ by deploying `integration/rc1`.
 - **No car mode, no turn-by-turn, no e-scooters.**
 - **No visible “Live” or “real-time” claims.** Use “Recent”, “Feed status”,
   “updated periodically”.
-- **No AI or tooling mentions** in the report, docs, or commit messages.
+- **Commit messages and documents record only the team's own work.** No tool credits or co-author trailers.
 - Delay model gates: routes `131`, `N16`, and `|ZTM| > 1200 s`.
 - Training runs on the Mac. The homeserver collects data and serves predictions.
 
