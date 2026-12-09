@@ -1,0 +1,4 @@
+training
+__pycache__
+*.pyc
+test_predictor.py
