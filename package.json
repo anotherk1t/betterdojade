@@ -13,7 +13,14 @@
     "deploy": "npm run build && wrangler deploy",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "demo": "bash scripts/demo.sh start",
+    "demo:stop": "bash scripts/demo.sh stop",
+    "demo:status": "bash scripts/demo.sh status",
+    "demo:check": "bash scripts/demo.sh check",
+    "tunnel": "bash scripts/tunnel.sh start",
+    "tunnel:stop": "bash scripts/tunnel.sh stop",
+    "tunnel:status": "bash scripts/tunnel.sh status"
   },
   "dependencies": {
     "leaflet": "^1.9.4"
