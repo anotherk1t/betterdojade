@@ -8,6 +8,7 @@ import { getCached, setCache } from './cache.js';
 import { parseZtmTime } from '../routing/geo.js';
 
 const API_BASE = 'https://ckan2.multimediagdansk.pl';
+const STOPS_SNAPSHOT_URL = '/transit_stops.json';
 
 function todayStr() {
     return new Date().toISOString().slice(0, 10);
@@ -19,30 +20,46 @@ async function fetchJSON(url) {
     return resp.json();
 }
 
+function normalizeStops(rawStops) {
+    return rawStops
+        .filter(s => (s.stopLat ?? s.lat) && (s.stopLon ?? s.lon) && !s.nonpassenger && !s.depot)
+        .map(s => {
+            const name = s.stopName ?? s.name ?? '';
+            const code = s.stopCode ?? s.code ?? '';
+            const displayName = code && !name.endsWith(` ${code}`) ? `${name} ${code}` : name;
+            return {
+                id: s.stopId ?? s.id,
+                code,
+                name: displayName,
+                desc: s.stopDesc ?? s.desc ?? '',
+                lat: s.stopLat ?? s.lat,
+                lon: s.stopLon ?? s.lon,
+                type: s.type || 'BUS',
+                zone: s.zoneName ?? s.zone ?? '',
+            };
+        });
+}
+
 /**
  * Fetch all stops for a given date.
+ *
+ * The live ZTM endpoint does not send CORS headers, so browser requests are
+ * blocked. The application therefore loads the bundled stop snapshot
+ * generated from the same ZTM feed; this keeps the transit-stop layer usable
+ * without a server-side proxy.
  */
 export async function fetchStops(date = todayStr()) {
     const cacheKey = `stops_${date}`;
     const cached = getCached(cacheKey);
-    if (cached) return cached;
+    if (cached && cached.length > 0) return cached;
 
-    const data = await fetchJSON(`${API_BASE}/stops?date=${date}`);
-    const stops = data.stops
-        .filter(s => s.stopLat && s.stopLon && !s.nonpassenger && !s.depot)
-        .map(s => ({
-            id: s.stopId,
-            code: s.stopCode,
-            name: s.stopCode ? `${s.stopName} ${s.stopCode}` : s.stopName,
-            desc: s.stopDesc,
-            lat: s.stopLat,
-            lon: s.stopLon,
-            type: s.type || 'BUS',
-            zone: s.zoneName || '',
-        }));
+    const resp = await fetch(STOPS_SNAPSHOT_URL);
+    if (!resp.ok) throw new Error(`Stop snapshot error: ${resp.status}`);
+    const snapshot = await resp.json();
+    const stops = normalizeStops(snapshot.stops || []);
 
-    setCache(cacheKey, stops);
-    console.log(`[ZTM] Loaded ${stops.length} stops`);
+    if (stops.length > 0) setCache(cacheKey, stops);
+    console.log(`[ZTM] Loaded ${stops.length} stops from snapshot`);
     return stops;
 }
 
@@ -52,7 +69,7 @@ export async function fetchStops(date = todayStr()) {
 export async function fetchRoutes(date = todayStr()) {
     const cacheKey = `routes_${date}`;
     const cached = getCached(cacheKey);
-    if (cached) return cached;
+    if (cached && cached.length > 0) return cached;
 
     const data = await fetchJSON(`${API_BASE}/routes?date=${date}`);
     const routes = data.routes.map(r => ({

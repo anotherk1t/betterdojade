@@ -108,7 +108,7 @@ describe('fetchTimetable', () => {
     it('builds connections sorted by departureTime and skips non-passenger/virtual rows', async () => {
         const { stops, routes, stopTimes } = setupResponses();
         const fetchMock = vi.fn(async (url) => {
-            if (url.includes('/stops')) return jsonResponse({ stops });
+            if (url.includes('/transit_stops.json') || url.includes('/stops')) return jsonResponse({ stops });
             if (url.includes('/routes')) return jsonResponse({ routes });
             if (url.includes('/stopTimes')) return jsonResponse({ stopTimes });
             throw new Error(`unexpected url ${url}`);
@@ -156,7 +156,7 @@ describe('fetchTimetable', () => {
               passenger: true },
         ];
         const fetchMock = vi.fn(async (url) => {
-            if (url.includes('/stops')) return jsonResponse({ stops });
+            if (url.includes('/transit_stops.json') || url.includes('/stops')) return jsonResponse({ stops });
             if (url.includes('/routes')) return jsonResponse({ routes });
             if (url.includes('/stopTimes')) return jsonResponse({ stopTimes });
             throw new Error(`unexpected url ${url}`);
@@ -181,7 +181,7 @@ describe('fetchTimetable', () => {
               passenger: true },
         ];
         const fetchMock = vi.fn(async (url) => {
-            if (url.includes('/stops')) return jsonResponse({ stops });
+            if (url.includes('/transit_stops.json') || url.includes('/stops')) return jsonResponse({ stops });
             if (url.includes('/routes')) return jsonResponse({ routes });
             if (url.includes('/stopTimes')) return jsonResponse({ stopTimes });
             throw new Error(`unexpected url ${url}`);
