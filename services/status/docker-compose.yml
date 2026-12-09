@@ -1,0 +1,15 @@
+services:
+  status:
+    build: .
+    ports:
+      - "8092:8092"
+    environment:
+      MOTIS_URL: http://host.docker.internal:8080
+      DELAY_URL: http://host.docker.internal:8091
+      GTFS_DIR: /data/gtfs
+      PORT: "8092"
+    volumes:
+      - ${GTFS_DIR:-/opt/bikerouter/data/gtfs}:/data/gtfs:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

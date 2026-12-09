@@ -1,0 +1,20 @@
+[Unit]
+Description=betterdojade status API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/bikerouter
+Environment=PORT=8092
+Environment=MOTIS_URL=http://127.0.0.1:8080
+Environment=GTFS_DIR=/opt/bikerouter/data/gtfs
+Environment=ZTM_RT_URL=http://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates
+Environment=MEVO_GBFS_URL=https://gbfs.urbansharing.com/rowermevo.pl/gbfs.json
+Environment=DELAY_URL=http://127.0.0.1:8091
+ExecStart=/usr/bin/python3 services/status/status_service.py
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
