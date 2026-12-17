@@ -1,3 +1,4 @@
 data/
 config.yml
 motis
+__pycache__/

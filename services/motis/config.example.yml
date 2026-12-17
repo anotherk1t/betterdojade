@@ -6,11 +6,15 @@
 # Paths below are relative to this directory.
 # Data preparation steps are in README.md.
 
+server:
+  host: 127.0.0.1
+  port: 8080
+
 osm: ./data/tricity.osm.pbf
 
 timetable:
   first_day: TODAY
-  num_days: 30
+  num_days: 14
   tb: false
   railviz: false
   with_shapes: true

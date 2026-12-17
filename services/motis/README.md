@@ -1,18 +1,14 @@
 # MOTIS routing service (Tri-City)
 
-Starter artifacts for running MOTIS v2.11.4 with Gdańsk, Gdynia, SKM, and
-Polregio GTFS feeds, OpenStreetMap street routing, Gdańsk GTFS-RT trip
-updates, and the official MEVO GBFS feed.
-
-This directory contains data-preparation scripts, a tested configuration
-template, API examples, and the bike-route benchmark. It is a reference
-setup, not an application integration.
+The app uses MOTIS v2.11.4 for public transport with Gdańsk, Gdynia, SKM,
+and Polregio timetables, Gdańsk GTFS-RT and MEVO GBFS.
 
 ## Contents
 
 | Path | Purpose |
 |---|---|
 | `config.example.yml` | MOTIS configuration template; copy to `config.yml` |
+| `refresh.py` | Download, validate, stage and activate the four feeds and MOTIS import |
 | `trim_gtfs.py` | Clip a GTFS feed to the Tri-City bounding box |
 | `extract_polregio.py` | Extract the `PR` agency from the Polish trains feed |
 | `api-examples.md` | `/api/v6/plan` examples for transit, bike, walk, and bike + transit |
@@ -32,22 +28,13 @@ before a production refresh.
 | Polregio GTFS | `https://mkuran.pl/gtfs/polish_trains.zip` | Unified Polish trains feed; agency `PR` extracted |
 | Gdańsk GTFS-RT | `https://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates` | GTFS-RT trip updates; protobuf |
 | MEVO GBFS | `https://gbfs.urbansharing.com/rowermevo.pl/gbfs.json` | Official feed; requires `Client-Identifier` |
-| MOTIS binary | `https://github.com/motis-project/motis/releases/download/v2.11.4/motis-macos-arm64.tar.bz2` | macOS arm64 build; use the matching release asset elsewhere |
+| MOTIS binary | [v2.11.4 release assets](https://github.com/motis-project/motis/releases/tag/v2.11.4) | Use the Linux amd64 build on x86-64 WSL |
 
-### Feed validity at test time
+### Feed validity
 
-| Feed | Validity | Size | Notes |
-|---|---|---:|---|
-| Gdańsk | 2026-11-11 .. 2026-11-25 | 27.1 MB | 15-day rolling feed; the main coverage risk |
-| Gdynia | 2026-11-11 .. 2027-01-20 | 18.4 MB | Covers a 30-day timetable |
-| SKM | 2026-10-19 .. 2026-12-12 | 15.3 MB | Covers a 30-day timetable |
-| Polregio | 2026-11-10 .. 2026-12-11 | 6.1 MB | `PR` subset of the unified feed |
-
-The Gdańsk feed only covers 15 days. With `num_days: 30`, Gdańsk bus and
-tram service disappears after the feed end date, and local queries fall
-back to walking. Refresh the feed at least every 14 days, or cap the
-timetable horizon to the feed and show the coverage gap in the status page.
-Do not enable `extend_calendar` just to fill the gap: it invents service.
+Read the generated `data/gtfs/manifest.json` after each refresh. Gdańsk
+provides a rolling 15-day feed. The template uses a 14-day horizon and
+keeps `extend_calendar` disabled to avoid inventing scheduled service.
 
 ### MEVO GBFS
 
@@ -74,7 +61,7 @@ marked with `realTime: true`, `scheduledStartTime` / `scheduledEndTime`, and
 
 ## Build and import
 
-Prerequisites: `osmium-tool`, Python 3, and the MOTIS binary on `PATH` (or
+On Linux or WSL use `osmium-tool`, Python 3.10+ with time zone data, and the MOTIS binary on `PATH` (or
 referenced as `./motis`).
 
 ```sh
@@ -87,53 +74,36 @@ curl -fL -o data/pomorskie-latest.osm.pbf \
 osmium extract --bbox 18.35,54.25,18.75,54.55 --overwrite \
   -o data/tricity.osm.pbf data/pomorskie-latest.osm.pbf
 
-# 2. GTFS feeds.
-curl -fL -o data/gtfs/gdansk-current.zip \
-  'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource/30e783e4-2bec-4a7d-bb22-ee3e3b26ca96/download/gtfsgoogle.zip'
-curl -fL -o data/gtfs/gdynia-current.zip 'https://api.zdiz.gdynia.pl/pt/gtfs.zip'
-curl -fL -o data/gtfs/skm-current.zip 'https://www.skm.pkp.pl/gtfs-mi-kpd.zip'
-curl -fL -o data/gtfs/polish-trains.zip 'https://mkuran.pl/gtfs/polish_trains.zip'
-
-# 3. Polregio subset and Tri-City clipping.
-python3 extract_polregio.py data/gtfs/polish-trains.zip data/gtfs/polregio-current.zip
-python3 trim_gtfs.py data/gtfs/gdansk-current.zip data/gtfs/gdansk.zip
-python3 trim_gtfs.py data/gtfs/gdynia-current.zip data/gtfs/gdynia.zip
-python3 trim_gtfs.py data/gtfs/skm-current.zip data/gtfs/skm.zip
-python3 trim_gtfs.py data/gtfs/polregio-current.zip data/gtfs/polregio.zip
-
-# 4. Configuration.
 cp config.example.yml config.yml
-
-# 5. Import and serve.
-motis import -d data/motis-data
-motis server -d data/motis-data
+python3 refresh.py --motis ./motis
+./motis server -d data/motis-data
 ```
 
-`trim_gtfs.py` keeps stops inside the box `18.35,54.25,18.75,54.55` and
-keeps the longest contiguous run of in-box stop times per trip. Adjust the
-constants in the script for a different service area. The script copies
-`transfers.txt` unchanged, so a strict GTFS validator may report references
-to stops that were removed.
-
-The server listens on `0.0.0.0:8080` by default. On the reference machine
-(Apple Silicon), import took 3.52 s with 842 MB peak RSS; the server used
-107 MB idle and about 175 MB after warm-up. Data directory size was 151 MB.
+Use `python3 refresh.py` when `motis` is on PATH. The example listens on
+`127.0.0.1:8080`. Set the server host and port before importing if a
+different binding is needed. The server reads the imported configuration.
 
 ## Refresh
 
-GTFS-RT and GBFS are fetched by the running server; they do not require a
-re-import. A GTFS refresh does:
+Stop the MOTIS server and any watchers holding the data directory open, then run `python3 refresh.py --motis ./motis` from
+`services/motis`, then restart it with `./motis server -d data/motis-data`.
+Run this at least weekly with the 14-day horizon. No background job is installed.
+Only static GTFS requires this process. GTFS-RT and GBFS refresh at runtime.
 
-```sh
-cd services/motis
-# stop the server first
-# download the feeds again, run the same trim commands
-motis import -d data/motis-data
-motis server -d data/motis-data
-```
+The script extracts agency PR, clips all feeds to the Tri-City box, checks
+required tables and date bounds in Warsaw, then imports into a temporary
+directory. On WSL leave TMPDIR on the Linux filesystem for memory-mapped
+files. The script checks the new timetable, street matches and config before
+replacing the active directories. Run one refresh at a time. Previous versions
+stay under `data/previous-YYYYMMDD-HHMMSS/`. To roll back, stop the server,
+move the current `gtfs` and `motis-data` aside, then restore both folders
+from one backup. Review old backups periodically to manage disk use.
 
-Keep the previous data directory until the new import succeeds if the
-service must stay available.
+`data/gtfs/manifest.json` holds source URLs, download times, HTTP modification
+dates and effective service bounds. These bounds do not guarantee service on
+every day. The clipping script keeps the longest in-box run per trip and
+copies transfers unchanged. Run `python3 -m unittest test_refresh` here for
+offline validation and rollback tests.
 
 ## Health and status data
 
