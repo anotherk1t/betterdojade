@@ -967,3 +967,111 @@ input {
 .route-walk-line {
   stroke-dasharray: 8, 8;
 }
+
+:root[data-theme="light"] {
+  --accent-walk: #2058a4;
+  --accent-bike: #126333;
+  --accent-transit: #8d3b00;
+  --accent-tram: #6b21a8;
+  --accent-skm: #a32121;
+  --accent-pkm: #7d4700;
+  --accent-polregio: #ac1515;
+  --primary: #2058bc;
+  --primary-hover: #194aa0;
+  --bg-dark: #f2f5fa;
+  --bg-panel: #fbfcfe;
+  --bg-card: #eef2f8;
+  --bg-card-hover: #e1e9f5;
+  --bg-input: #fff;
+  --text: #182841;
+  --text-dim: #425570;
+  --text-muted: #596b84;
+  --border: #d3ddeb;
+  --shadow: 0 8px 32px rgb(34 61 95 / 14%);
+  --shadow-sm: 0 2px 8px rgb(34 61 95 / 12%);
+}
+
+[data-theme="light"] .time-row input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: none;
+}
+
+#sidebar-header, .pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#prefs-overlay {
+  margin: auto;
+  width: min(420px, 94vw);
+  max-height: 92dvh;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--bg-dark);
+  box-shadow: var(--shadow);
+}
+
+#prefs-overlay::backdrop {
+  background: rgb(10 20 40 / 50%);
+}
+
+#prefs-overlay form {
+  display: grid;
+  gap: 18px;
+  padding: clamp(16px, 5vw, 26px);
+}
+
+#prefs-overlay fieldset {
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+#prefs-overlay legend {
+  padding-right: 10px;
+  font-weight: 600;
+}
+
+.pref-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.pref-place label {
+  grid-column: 1 / -1;
+}
+
+#prefs-overlay select, .pref-place input {
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  padding: 9px;
+  border-radius: var(--radius-sm);
+}
+
+#prefs-overlay select {
+  width: 130px;
+}
+
+#prefs-overlay p, .pref-place label, #prefs-status {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+#prefs-overlay .primary-btn {
+  width: auto;
+  padding: 10px 24px;
+}
+
+#prefs-overlay button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

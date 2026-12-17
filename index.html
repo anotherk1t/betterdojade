@@ -30,6 +30,7 @@
             <span>betterdojade</span>
             <span class="logo-city">Gdańsk</span>
           </h1>
+          <button id="prefs-open-btn" class="small-btn" aria-haspopup="dialog" aria-controls="prefs-overlay">Settings</button>
         </header>
 
         <section id="search-panel">
@@ -128,6 +129,54 @@
       </div>
     </div>
   </div>
+
+  <dialog id="prefs-overlay" aria-labelledby="prefs-title">
+    <form autocomplete="off">
+      <div class="pref-row">
+        <h2 id="prefs-title">Settings</h2>
+        <button type="button" id="prefs-close-btn" class="small-btn" aria-label="Close settings">✕</button>
+      </div>
+      <label class="pref-row">Theme
+        <select name="theme">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="auto">System</option>
+        </select>
+      </label>
+      <label class="pref-row">Show first
+        <select name="defaultMode">
+          <option value="mevo">MEVO</option>
+          <option value="walk">Walking</option>
+          <option value="transit">Transit</option>
+        </select>
+      </label>
+      <label class="toggle-label">
+        <input id="pref-own-bike-default" name="ownBike" type="checkbox">
+        Include my own bike by default
+      </label>
+      <fieldset>
+        <legend>Saved places</legend>
+        <div class="pref-place">
+          <label for="pref-home">Home</label>
+          <input id="pref-home" name="home" placeholder="Address or latitude, longitude" maxlength="240">
+          <button type="button" class="small-btn" data-place="home" data-target="origin" aria-label="Use home as origin">From</button>
+          <button type="button" class="small-btn" data-place="home" data-target="dest" aria-label="Use home as destination">To</button>
+        </div>
+        <div class="pref-place">
+          <label for="pref-work">Work</label>
+          <input id="pref-work" name="work" placeholder="Address or latitude, longitude" maxlength="240">
+          <button type="button" class="small-btn" data-place="work" data-target="origin" aria-label="Use work as origin">From</button>
+          <button type="button" class="small-btn" data-place="work" data-target="dest" aria-label="Use work as destination">To</button>
+        </div>
+      </fieldset>
+      <p>Settings stay in this browser. Using an address sends it to the map search service.</p>
+      <div class="pref-row">
+        <button type="button" class="small-btn" id="prefs-reset-btn">Reset</button>
+        <span id="prefs-status" role="status"></span>
+        <button type="submit" class="primary-btn" id="prefs-done-btn">Save</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module" src="/src/main.js"></script>
