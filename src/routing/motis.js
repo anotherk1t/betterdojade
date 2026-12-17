@@ -25,8 +25,9 @@ export function departureOnServiceDay(seconds, today = new Date()) {
 
 function decodeGeometry(geometry) {
     const line = geometry?.points;
-    if (!line) return null;
-    const scale = 10 ** (geometry.precision ?? 6);
+    const precision = geometry?.precision ?? 6;
+    if (typeof line !== 'string' || !Number.isInteger(precision) || precision < 0 || precision > 7) return null;
+    const scale = 10 ** precision;
     let pos = 0;
     function delta() {
         let value = 0;
@@ -82,7 +83,7 @@ export function mapMotisItinerary(itinerary, reference) {
     const midnight = Date.parse(localISO(start).slice(0, 10) + 'T00:00:00Z');
     function seconds(value) {
         const date = new Date(value);
-        if (!value || !Number.isFinite(date.getTime())) return null;
+        if (typeof value !== 'string' || !Number.isFinite(date.getTime())) return null;
         return (Date.parse(localISO(date).slice(0, 19) + 'Z') - midnight) / 1000;
     }
     function place(p) {
@@ -91,22 +92,32 @@ export function mapMotisItinerary(itinerary, reference) {
             arrivalTime: seconds(p.arrival), departureTime: seconds(p.departure),
         };
     }
+    function validPlace(p) {
+        return Number.isFinite(p?.lat) && Math.abs(p.lat) <= 90 &&
+            Number.isFinite(p?.lon) && Math.abs(p.lon) <= 180;
+    }
     const legs = [];
+    let previousEnd = null;
     for (const raw of itinerary.legs) {
-        if (!raw?.mode || raw.cancelled || ![raw.from, raw.to].every(p =>
-            Number.isFinite(p?.lat) && Number.isFinite(p?.lon))) return null;
+        if (!raw?.mode || raw.cancelled || !validPlace(raw.from) || !validPlace(raw.to)) return null;
+        const stops = raw.intermediateStops ?? [];
+        if (!Array.isArray(stops) || !stops.every(validPlace)) return null;
         const departureTime = seconds(raw.startTime);
         const arrivalTime = seconds(raw.endTime);
-        if (departureTime == null || arrivalTime == null || Date.parse(raw.endTime) < Date.parse(raw.startTime)) return null;
+        const startMs = Date.parse(raw.startTime);
+        const endMs = Date.parse(raw.endTime);
+        if (departureTime == null || arrivalTime == null || endMs < startMs ||
+            (previousEnd != null && startMs < previousEnd)) return null;
+        previousEnd = endMs;
         const mode = classify(raw);
         const leg = {
             mode, from: place(raw.from), to: place(raw.to),
             departureTime, arrivalTime,
-            duration: raw.duration ?? (Date.parse(raw.endTime) - Date.parse(raw.startTime)) / 1000,
+            duration: raw.duration ?? (endMs - startMs) / 1000,
             routeName: raw.routeShortName || raw.displayName || raw.routeLongName || '',
             routeId: raw.routeId, tripId: raw.tripId, headsign: raw.headsign,
             feedId: raw.routeId?.toString().split('_')[0],
-            stops: [raw.from, ...(raw.intermediateStops ?? []), raw.to].map(place),
+            stops: [raw.from, ...stops, raw.to].map(place),
             distance: raw.distance, geometry: decodeGeometry(raw.legGeometry),
             realTime: raw.realTime === true,
             scheduledDepartureTime: seconds(raw.scheduledStartTime),
@@ -121,7 +132,7 @@ export function mapMotisItinerary(itinerary, reference) {
     return {
         type: transit ? (bike ? 'hybrid' : 'transit') : (bike ? 'bike' : 'walk'),
         departureTime: legs[0].departureTime, arrivalTime: legs.at(-1).arrivalTime,
-        totalTime: itinerary.duration ?? legs.at(-1).arrivalTime - legs[0].departureTime,
+        totalTime: itinerary.duration ?? (previousEnd - Date.parse(itinerary.legs[0].startTime)) / 1000,
         transfers: itinerary.transfers ?? 0, legs, source: 'motis',
     };
 }
@@ -144,7 +155,7 @@ export async function getMotisRoutes(from, to, departureTime, { bike = false, di
     const response = await fetch(MOTIS_BASE + '/api/v6/plan?' + params, { signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error('MOTIS HTTP ' + response.status);
     const data = await response.json();
-    const results = direct ? data.direct : data.itineraries;
+    const results = direct ? data?.direct : data?.itineraries;
     if (!Array.isArray(results)) throw new Error('Invalid MOTIS response');
     return results.map(r => mapMotisItinerary(r, date)).filter(Boolean).slice(0, limit);
 }
