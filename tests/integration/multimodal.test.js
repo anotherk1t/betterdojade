@@ -22,6 +22,7 @@ let mevo;
 
 beforeEach(async () => {
     vi.resetModules();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     const mm = await import('../../src/routing/multimodal.js');
     planRoutes = mm.planRoutes;
     gh = await import('../../src/routing/graphhopper.js');
@@ -179,5 +180,47 @@ describe('planRoutes', () => {
 
         const arrivals = routes.map(r => r.arrivalTime);
         expect(arrivals).toEqual([...arrivals].sort((a, b) => a - b));
+    });
+});
+
+describe('MOTIS migration', () => {
+    const params = { origin: ORIGIN, destination: DEST_FAR, departureTimeSec: DEP };
+
+    it('uses the MOTIS timetable without GraphHopper PT and preserves live status', async () => {
+        const start = new Date();
+        const end = new Date(start.getTime() + 600000);
+        fetch.mockResolvedValue({ ok: true, json: async () => ({ itineraries: [{ legs: [{
+            mode: 'TRAM', from: ORIGIN, to: DEST_FAR, realTime: true, routeShortName: '3',
+            startTime: start.toISOString(), endTime: end.toISOString(),
+        }] }] }) });
+        const routes = await planRoutes(params);
+        expect(routes[0].legs[0]).toMatchObject({ mode: 'tram', realTime: true });
+        expect(gh.getPtRoutes).not.toHaveBeenCalled();
+        expect(gh.getWalkingRoute).not.toHaveBeenCalled();
+    });
+
+    it('does not override a valid empty result', async () => {
+        fetch.mockResolvedValue({ ok: true, json: async () => ({ itineraries: [] }) });
+        expect(await planRoutes(params)).toEqual([]);
+        expect(gh.getPtRoutes).not.toHaveBeenCalled();
+    });
+
+    it('respects disabled fallback during an outage', async () => {
+        vi.stubEnv('VITE_GRAPH_HOPPER_FALLBACK', 'false');
+        try {
+            expect(await planRoutes(params)).toEqual([]);
+            expect(gh.getPtRoutes).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('prioritizes the requested mode without hiding faster alternatives', async () => {
+        gh.getWalkingRoute.mockResolvedValue({ duration: 7200, distance: 10000 });
+        gh.getPtRoutes.mockResolvedValue([ptFixture]);
+        const routes = await planRoutes({ ...params, preferredMode: 'walk' });
+        expect(routes.map(r => r.type)).toEqual(['walk', 'transit']);
+        expect(mevo.getStationsNear).toHaveBeenCalledWith(ORIGIN.lat, ORIGIN.lon, 800, 'canRent');
+        expect(mevo.getStationsNear).toHaveBeenCalledWith(DEST_FAR.lat, DEST_FAR.lon, 800, 'canReturn');
     });
 });

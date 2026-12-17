@@ -1,75 +1,42 @@
-/**
- * Multimodal route planner.
- * Generates route alternatives combining walking, transit, and biking.
- * Uses GraphHopper for street routing (foot/bike) and public-transit routing.
- */
-
-import { runCSA } from './csa.js';
-import { findNearbyStops, buildTransferLinks } from './graph.js';
-import { haversine, estimateWalkTime, estimateBikeTime } from './geo.js';
+import { getMotisRoutes, departureOnServiceDay } from './motis.js';
+import { haversine, estimateWalkTime } from './geo.js';
 import { getStationsNear } from '../data/mevo.js';
 import { getWalkingRoute, getCyclingRoute, getPtRoutes } from './graphhopper.js';
 import { loadShapes, getShapeForLeg, shapesLoaded } from '../data/shapes.js';
 
-/**
- * Plan multimodal routes between two points.
- *
- * @param {Object} params
- * @param {{ lat, lon }} params.origin
- * @param {{ lat, lon }} params.destination
- * @param {number} params.departureTimeSec - Seconds since midnight.
- * @param {Object} params.timetable - { stops, connections, stopMap, routeMap }
- * @param {Map} params.transfers - Pre-built transfer links.
- * @returns {Array<Route>} Up to 5 route alternatives, sorted by arrival time.
- */
-export async function planRoutes({ origin, destination, departureTimeSec, timetable, transfers, ownBike = false }) {
+async function transitRoutes(from, to, date, bike = false) {
+    const limit = bike ? 3 : 5;
+    try {
+        return await getMotisRoutes(from, to, date, { bike, limit });
+    } catch (error) {
+        console.warn('[MOTIS]', error.message);
+        if (import.meta.env.VITE_GRAPH_HOPPER_FALLBACK === 'false') return [];
+        return getPtRoutes(from, to, date.toISOString(), {
+            limitSolutions: limit, accessProfile: 'foot', egressProfile: bike ? 'bike' : 'foot',
+        }).catch(() => []);
+    }
+}
+
+export async function planRoutes({ origin, destination, departureTimeSec, ownBike = false, preferredMode }) {
     const routes = [];
-
     const directDistance = haversine(origin.lat, origin.lon, destination.lat, destination.lon);
-
-    // Build an ISO departure time string for GH PT queries.
-    const now = new Date();
-    const todayBase = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const departureDate = new Date(todayBase.getTime() + departureTimeSec * 1000);
-    const departureISO = departureDate.toISOString();
-
-    // -----------------------------------------------------------------------
-    // 1. Direct walking (if < 2 km)
-    // -----------------------------------------------------------------------
-    const walkPromise = directDistance < 2000
-        ? getWalkingRoute(origin, destination).catch(() => null)
-        : Promise.resolve(null);
-
-    // (Direct biking removed — MEVO walk-bike-walk route uses GH bike paths)
-
-    // -----------------------------------------------------------------------
-    // 3. GraphHopper PT: transit-only (walk access/egress)
-    // -----------------------------------------------------------------------
-    const ptPromise = getPtRoutes(origin, destination, departureISO, {
-        limitSolutions: 5,
-        accessProfile: 'foot',
-        egressProfile: 'foot',
-    }).catch(() => []);
-
-    // -----------------------------------------------------------------------
-    // 4. GraphHopper PT: transit + bike egress (only when "own bike" is enabled)
-    // -----------------------------------------------------------------------
-    const ptBikePromise = ownBike
-        ? getPtRoutes(origin, destination, departureISO, {
-            limitSolutions: 3,
-            accessProfile: 'foot',
-            egressProfile: 'bike',
-        }).catch(() => [])
-        : Promise.resolve([]);
-
-    // Fire all independent network requests in parallel
-    const [walkRoute, ptRoutes, ptBikeRoutes] = await Promise.all([
-        walkPromise,
-        ptPromise,
-        ptBikePromise,
+    const date = departureOnServiceDay(departureTimeSec);
+    const [walkRoute, ptRoutes, ptBikeRoutes, personalBike] = await Promise.all([
+        directDistance < 2000 || preferredMode === 'walk'
+            ? getWalkingRoute(origin, destination).catch(() => null) : null,
+        transitRoutes(origin, destination, date),
+        ownBike ? transitRoutes(origin, destination, date, true) : [],
+        ownBike ? getCyclingRoute(origin, destination).catch(() => null) : null,
     ]);
 
-    // --- Walking result ---
+    if (personalBike) {
+        const arrivalTime = departureTimeSec + personalBike.duration;
+        routes.push({
+            type: 'bike', totalTime: personalBike.duration, departureTime: departureTimeSec, arrivalTime,
+            legs: [{ ...personalBike, mode: 'bike', from: origin, to: destination, departureTime: departureTimeSec, arrivalTime }],
+        });
+    }
+
     if (walkRoute) {
         routes.push({
             type: 'walk',
@@ -89,23 +56,23 @@ export async function planRoutes({ origin, destination, departureTimeSec, timeta
         });
     }
 
-
-
     // --- MEVO bike with walk access/egress (if stations nearby) ---
-    const originBikeStations = getStationsNear(origin.lat, origin.lon, 800);
-    const destBikeStations = getStationsNear(destination.lat, destination.lon, 800);
+    const originBikeStations = getStationsNear(origin.lat, origin.lon, 800, 'canRent');
+    const destBikeStations = getStationsNear(destination.lat, destination.lon, 800, 'canReturn');
 
-    if (originBikeStations.length > 0 && destBikeStations.length > 0) {
+    if (originBikeStations.length && destBikeStations.length && originBikeStations[0].item.id !== destBikeStations[0].item.id) {
         const bikeStn = originBikeStations[0].item;
         const destStn = destBikeStations[0].item;
 
-        const mevoBikeRoute = await getCyclingRoute(bikeStn, destStn).catch(() => null);
-        const walkToRoute   = await getWalkingRoute(origin, bikeStn).catch(() => null);
-        const walkFromRoute = await getWalkingRoute(destStn, destination).catch(() => null);
+        const [mevoBikeRoute, walkToRoute, walkFromRoute] = await Promise.all([
+            getCyclingRoute(bikeStn, destStn).catch(() => null),
+            getWalkingRoute(origin, bikeStn).catch(() => null),
+            getWalkingRoute(destStn, destination).catch(() => null),
+        ]);
 
         const walkToBike   = walkToRoute?.duration   ?? estimateWalkTime(originBikeStations[0].distance);
         const walkFromBike = walkFromRoute?.duration  ?? estimateWalkTime(destBikeStations[0].distance);
-        const bikeTime     = mevoBikeRoute?.duration  ?? estimateBikeTime(haversine(bikeStn.lat, bikeStn.lon, destStn.lat, destStn.lon));
+        const bikeTime = mevoBikeRoute?.duration ?? 0;
         const totalBikeTime = walkToBike + bikeTime + walkFromBike;
 
         if (mevoBikeRoute) {
@@ -127,6 +94,7 @@ export async function planRoutes({ origin, destination, departureTimeSec, timeta
                     },
                     {
                         mode: 'bike',
+                        rental: { providerId: 'mevo' },
                         from: { lat: bikeStn.lat, lon: bikeStn.lon, name: `MEVO ${bikeStn.name}` },
                         to: { lat: destStn.lat, lon: destStn.lon, name: `MEVO ${destStn.name}` },
                         departureTime: departureTimeSec + walkToBike,
@@ -150,17 +118,15 @@ export async function planRoutes({ origin, destination, departureTimeSec, timeta
         }
     }
 
-    // --- GraphHopper PT transit routes (filter out walk-only results) ---
     const TRANSIT_MODES = new Set(['transit', 'tram', 'skm', 'pkm', 'polregio']);
     for (const ptRoute of ptRoutes) {
         const hasPtLeg = ptRoute.legs?.some(l => TRANSIT_MODES.has(l.mode));
         if (hasPtLeg) routes.push(ptRoute);
     }
 
-    // --- GraphHopper PT transit + bike routes (filter out walk/bike-only results) ---
     for (const ptBikeRoute of ptBikeRoutes) {
         const hasPtLeg = ptBikeRoute.legs?.some(l => TRANSIT_MODES.has(l.mode));
-        if (hasPtLeg) {
+        if (hasPtLeg && ptBikeRoute.legs.some(l => l.mode === 'bike')) {
             ptBikeRoute.type = 'hybrid';
             routes.push(ptBikeRoute);
         }
@@ -168,7 +134,6 @@ export async function planRoutes({ origin, destination, departureTimeSec, timeta
 
     // -----------------------------------------------------------------------
     // MEVO + PT hybrid routes
-    // For each GH PT route, try replacing walk access/egress with MEVO bike.
     // Generates: walk→MEVO→PT→walk, walk→PT→MEVO→walk, walk→MEVO→PT→MEVO→walk
     // -----------------------------------------------------------------------
     for (const ptRoute of ptRoutes) {
@@ -188,8 +153,8 @@ export async function planRoutes({ origin, destination, departureTimeSec, timeta
         if (!boardingPoint || !alightingPoint) continue;
 
         // Find MEVO stations near boarding and alighting points
-        const mevoNearBoarding = getStationsNear(boardingPoint.lat, boardingPoint.lon, 500);
-        const mevoNearAlighting = getStationsNear(alightingPoint.lat, alightingPoint.lon, 500);
+        const mevoNearBoarding = getStationsNear(boardingPoint.lat, boardingPoint.lon, 500, 'canReturn');
+        const mevoNearAlighting = getStationsNear(alightingPoint.lat, alightingPoint.lon, 500, 'canRent');
 
         // --- Pattern A: walk → MEVO → PT → walk ---
         // Bike from origin-area MEVO to boarding-area MEVO, then PT, then walk
@@ -260,15 +225,23 @@ export async function planRoutes({ origin, destination, departureTimeSec, timeta
         const isDup = unique.some(u =>
             Math.abs(u.arrivalTime - r.arrivalTime) < 60 &&
             u.legs.length === r.legs.length &&
-            u.type === r.type
+            u.type === r.type &&
+            u.legs.some(l => l.rental) === r.legs.some(l => l.rental)
         );
         if (!isDup) unique.push(r);
     }
 
+    if (preferredMode) {
+        const preferred = route => preferredMode === 'mevo'
+            ? route.legs.some(l => l.rental?.providerId === 'mevo')
+            : route.type === preferredMode;
+        unique.sort((a, b) => Number(preferred(b)) - Number(preferred(a)));
+    }
     const finalRoutes = unique.slice(0, 7);
 
     // Enrich walk/bike legs with real GraphHopper geometry (replace straight lines)
-    await enrichLegsWithGeometry(finalRoutes);
+    const legacy = finalRoutes.filter(r => r.legs.some(l => l.feedId?.startsWith('gtfs_')));
+    if (legacy.length) await enrichLegsWithGeometry(legacy);
 
     return finalRoutes;
 }
@@ -327,15 +300,15 @@ async function buildMevoPtHybrid({
         clock += walkDur;
 
         // Bike from MEVO to near boarding point — find MEVO station near boarding
-        const mevoNearBoard = getStationsNear(boardingPoint.lat, boardingPoint.lon, 500);
+        const mevoNearBoard = getStationsNear(boardingPoint.lat, boardingPoint.lon, 500, 'canReturn');
         const boardMevoStn = mevoNearBoard.length > 0 ? mevoNearBoard[0].item : null;
         if (boardMevoStn) {
             const bikeRoute = await getCyclingRoute(mevoAccessStn, boardMevoStn).catch(() => null);
-            const bikeDur = bikeRoute?.duration ?? estimateBikeTime(
-                haversine(mevoAccessStn.lat, mevoAccessStn.lon, boardMevoStn.lat, boardMevoStn.lon)
-            );
+            if (!bikeRoute) return null;
+            const bikeDur = bikeRoute.duration;
             legs.push({
                 mode: 'bike',
+                rental: { providerId: 'mevo' },
                 from: { lat: mevoAccessStn.lat, lon: mevoAccessStn.lon, name: `MEVO ${mevoAccessStn.name}` },
                 to: { lat: boardMevoStn.lat, lon: boardMevoStn.lon, name: `MEVO ${boardMevoStn.name}` },
                 departureTime: clock,
@@ -351,7 +324,7 @@ async function buildMevoPtHybrid({
             const walkBoardDur = walkToBoard?.duration ?? estimateWalkTime(
                 haversine(boardMevoStn.lat, boardMevoStn.lon, boardingPoint.lat, boardingPoint.lon)
             );
-            if (walkBoardDur > 30) { // Only add if > 30s walk
+            if (walkBoardDur > 0) {
                 legs.push({
                     mode: 'walk',
                     from: { lat: boardMevoStn.lat, lon: boardMevoStn.lon, name: `MEVO ${boardMevoStn.name}` },
@@ -388,9 +361,7 @@ async function buildMevoPtHybrid({
 
     // --- PT legs (use their actual timings) ---
     const ptDepartureTime = ptLegs[0]?.departureTime ?? clock;
-    // If we arrive before PT departs, we wait
-    const waitTime = Math.max(0, ptDepartureTime - clock);
-    clock = ptDepartureTime;
+    if (clock > ptDepartureTime) return null;
 
     for (const ptLeg of ptLegs) {
         legs.push({ ...ptLeg }); // Copy PT legs as-is
@@ -406,7 +377,7 @@ async function buildMevoPtHybrid({
         const walkDur = walkToMevo?.duration ?? estimateWalkTime(
             haversine(alightingPoint.lat, alightingPoint.lon, mevoEgressAlightStn.lat, mevoEgressAlightStn.lon)
         );
-        if (walkDur > 30) {
+        if (walkDur > 0) {
             legs.push({
                 mode: 'walk',
                 from: { lat: alightingPoint.lat, lon: alightingPoint.lon, name: alightingPoint.name },
@@ -422,11 +393,11 @@ async function buildMevoPtHybrid({
 
         // Bike from alighting-area MEVO to dest-area MEVO
         const bikeRoute = await getCyclingRoute(mevoEgressAlightStn, destStn).catch(() => null);
-        const bikeDur = bikeRoute?.duration ?? estimateBikeTime(
-            haversine(mevoEgressAlightStn.lat, mevoEgressAlightStn.lon, destStn.lat, destStn.lon)
-        );
+        if (!bikeRoute) return null;
+        const bikeDur = bikeRoute.duration;
         legs.push({
             mode: 'bike',
+            rental: { providerId: 'mevo' },
             from: { lat: mevoEgressAlightStn.lat, lon: mevoEgressAlightStn.lon, name: `MEVO ${mevoEgressAlightStn.name}` },
             to: { lat: destStn.lat, lon: destStn.lon, name: `MEVO ${destStn.name}` },
             departureTime: clock,
@@ -470,7 +441,7 @@ async function buildMevoPtHybrid({
         clock += walkDur;
     }
 
-    const totalTime = legs.reduce((sum, l) => sum + (l.duration || 0), 0);
+    const totalTime = clock - departureTimeSec;
 
     return {
         type: 'hybrid',

@@ -5,11 +5,9 @@
 
 ## Status
 
-This branch is a **starter, not an implementation**. It adds the tested
-MOTIS configuration, data-preparation scripts, API examples, benchmark, and
-spike notes. `src/routing/motis.js` is still a skeleton: it is not wired into
-the app, has no URL construction or itinerary mapping, and throws when
-called. The acceptance criteria below define the next milestone.
+The integration now calls MOTIS for public transport. See the [app setup](../../README.md)
+and [refresh guide](../../services/motis/README.md). The spike measurements and
+original task list below describe the project at handover time.
 
 ## Context
 

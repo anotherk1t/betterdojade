@@ -133,7 +133,7 @@ export function drawRoute(legs) {
                     fillColor: color,
                     fillOpacity: 1,
                     weight: 2,
-                }).bindTooltip(leg.from.name || '', { direction: 'top', offset: [0, -8] });
+                }).bindTooltip(document.createTextNode(leg.from.name || ''), { direction: 'top', offset: [0, -8] });
                 routeLayerGroup.addLayer(circle);
             }
             if (leg.to) {
@@ -143,7 +143,7 @@ export function drawRoute(legs) {
                     fillColor: color,
                     fillOpacity: 1,
                     weight: 2,
-                }).bindTooltip(leg.to.name || '', { direction: 'top', offset: [0, -8] });
+                }).bindTooltip(document.createTextNode(leg.to.name || ''), { direction: 'top', offset: [0, -8] });
                 routeLayerGroup.addLayer(circle);
             }
         }

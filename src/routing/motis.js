@@ -1,37 +1,150 @@
-/**
- * MOTIS routing client (skeleton).
- *
- * MOTIS is the chosen routing backend. This module should:
- *  - call /api/v6/plan with a timezone offset;
- *  - map MOTIS itineraries/legs into the internal route model;
- *  - expose a GraphHopper fallback until parity is verified.
- *
- * Spike reports: docs/spikes/motis-full-test.md and docs/spikes/bike-route-quality.md
- */
+import { haversine } from './geo.js';
 
-export const MOTIS_BASE = (import.meta.env.VITE_MOTIS_URL || 'http://localhost:8080').replace(/\/$/, '');
+export const MOTIS_BASE = (import.meta.env.VITE_MOTIS_URL || '/motis').replace(/\/$/, '');
 
-/**
- * Query MOTIS for multimodal routes.
- *
- * @param {{lat:number, lon:number}} from
- * @param {{lat:number, lon:number}} to
- * @param {Date|string} departureTime
- * @param {Object} [opts]
- * @returns {Promise<Array>} internal route objects
- */
-export async function getMotisRoutes(from, to, departureTime, opts = {}) {
-    // TODO: build /api/v6/plan URL, fetch, parse, map legs.
-    // Use maxMatchingDistance=250 for bike/walk queries.
-    throw new Error('MOTIS client not implemented yet');
+const warsaw = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+
+function localISO(date) {
+    const wall = warsaw.format(date).replace(' ', 'T');
+    const hours = Math.round((Date.parse(wall + 'Z') - date.getTime()) / 3600000);
+    return wall + '+' + String(hours).padStart(2, '0') + ':00';
 }
 
-/**
- * Map one MOTIS itinerary to the app's route shape.
- * @param {Object} itinerary
- * @returns {Object}
- */
-export function mapMotisItinerary(itinerary) {
-    // TODO: map legs, modes, times, geometry, stops, route names.
-    throw new Error('MOTIS itinerary mapping not implemented yet');
+export function departureOnServiceDay(seconds, today = new Date()) {
+    const midnight = Date.parse(localISO(today).slice(0, 10) + 'T00:00:00Z');
+    const wall = midnight + seconds * 1000;
+    for (const offset of [2, 1]) {
+        const date = new Date(wall - offset * 3600000);
+        if (localISO(date).slice(0, 19) === new Date(wall).toISOString().slice(0, 19)) return date;
+    }
+    throw new RangeError('Invalid Warsaw departure time');
+}
+
+function decodeGeometry(geometry) {
+    const line = geometry?.points;
+    if (!line) return null;
+    const scale = 10 ** (geometry.precision ?? 6);
+    let pos = 0;
+    function delta() {
+        let value = 0;
+        for (let shift = 0; shift <= 30 && pos < line.length; shift += 5) {
+            const byte = line.charCodeAt(pos++) - 63;
+            if (byte < 0 || byte > 63) return NaN;
+            value |= (byte & 31) << shift;
+            if (byte < 32) return (value >>> 1) ^ -(value & 1);
+        }
+        return NaN;
+    }
+    let lat = 0;
+    let lon = 0;
+    const points = [];
+    while (pos < line.length) {
+        lat += delta();
+        lon += delta();
+        if (!(Math.abs(lat) <= 90 * scale && Math.abs(lon) <= 180 * scale)) return null;
+        points.push([lat / scale, lon / scale]);
+    }
+    return points.length > 1 ? points : null;
+}
+
+function classify(leg) {
+    if (leg.mode === 'WALK') return 'walk';
+    if (leg.mode === 'BIKE' || leg.mode === 'RENTAL') return 'bike';
+    if (leg.mode === 'TRAM') return 'tram';
+    const line = [leg.routeId, leg.routeShortName, leg.agencyName, leg.from.stopId].join(' ');
+    if (/gtfs-skm|SKM|Szybka Kolej Miejska/i.test(line)) return 'skm';
+    if (/-8P-|PKM/i.test(line)) return 'pkm';
+    if (/polregio/i.test(line)) return 'polregio';
+    return 'transit';
+}
+
+function hasDetour(leg) {
+    const { from, to, geometry, distance } = leg;
+    const direct = haversine(from.lat, from.lon, to.lat, to.lon);
+    if (distance > Math.max(1000, direct * 3)) return true;
+    if (!geometry || distance < 2000) return false;
+    let nearEnd = false;
+    for (const [lat, lon] of geometry) {
+        const remaining = haversine(lat, lon, to.lat, to.lon);
+        if (remaining < 300) nearEnd = true;
+        if (nearEnd && remaining > 1200) return true;
+    }
+    return false;
+}
+
+export function mapMotisItinerary(itinerary, reference) {
+    if (!Array.isArray(itinerary?.legs) || !itinerary.legs.length) return null;
+    const start = new Date(reference ?? itinerary.startTime ?? itinerary.legs[0]?.startTime);
+    if (!Number.isFinite(start.getTime())) return null;
+    const midnight = Date.parse(localISO(start).slice(0, 10) + 'T00:00:00Z');
+    function seconds(value) {
+        const date = new Date(value);
+        if (!value || !Number.isFinite(date.getTime())) return null;
+        return (Date.parse(localISO(date).slice(0, 19) + 'Z') - midnight) / 1000;
+    }
+    function place(p) {
+        return {
+            id: p.stopId, name: p.name || '', lat: p.lat, lon: p.lon,
+            arrivalTime: seconds(p.arrival), departureTime: seconds(p.departure),
+        };
+    }
+    const legs = [];
+    for (const raw of itinerary.legs) {
+        if (!raw?.mode || raw.cancelled || ![raw.from, raw.to].every(p =>
+            Number.isFinite(p?.lat) && Number.isFinite(p?.lon))) return null;
+        const departureTime = seconds(raw.startTime);
+        const arrivalTime = seconds(raw.endTime);
+        if (departureTime == null || arrivalTime == null || Date.parse(raw.endTime) < Date.parse(raw.startTime)) return null;
+        const mode = classify(raw);
+        const leg = {
+            mode, from: place(raw.from), to: place(raw.to),
+            departureTime, arrivalTime,
+            duration: raw.duration ?? (Date.parse(raw.endTime) - Date.parse(raw.startTime)) / 1000,
+            routeName: raw.routeShortName || raw.displayName || raw.routeLongName || '',
+            routeId: raw.routeId, tripId: raw.tripId, headsign: raw.headsign,
+            feedId: raw.routeId?.toString().split('_')[0],
+            stops: [raw.from, ...(raw.intermediateStops ?? []), raw.to].map(place),
+            distance: raw.distance, geometry: decodeGeometry(raw.legGeometry),
+            realTime: raw.realTime === true,
+            scheduledDepartureTime: seconds(raw.scheduledStartTime),
+            scheduledArrivalTime: seconds(raw.scheduledEndTime),
+            rental: raw.rental,
+        };
+        if (mode === 'bike' && hasDetour(leg)) return null;
+        legs.push(leg);
+    }
+    const transit = legs.some(l => l.mode !== 'walk' && l.mode !== 'bike');
+    const bike = legs.some(l => l.mode === 'bike');
+    return {
+        type: transit ? (bike ? 'hybrid' : 'transit') : (bike ? 'bike' : 'walk'),
+        departureTime: legs[0].departureTime, arrivalTime: legs.at(-1).arrivalTime,
+        totalTime: itinerary.duration ?? legs.at(-1).arrivalTime - legs[0].departureTime,
+        transfers: itinerary.transfers ?? 0, legs, source: 'motis',
+    };
+}
+
+export async function getMotisRoutes(from, to, departureTime, { bike = false, direct = '', limit = 5 } = {}) {
+    const date = new Date(departureTime);
+    const params = new URLSearchParams({
+        fromPlace: [from.lat, from.lon].join(','),
+        toPlace: [to.lat, to.lon].join(','),
+        time: localISO(date),
+        numItineraries: String(limit),
+        maxMatchingDistance: '250',
+        directModes: direct,
+        transitModes: direct ? '' : 'TRANSIT',
+        preTransitModes: bike ? 'BIKE' : 'WALK',
+        postTransitModes: bike ? 'BIKE' : 'WALK',
+    });
+    if (bike) params.set('requireBikeTransport', 'true');
+    if (direct) params.set('maxDirectTime', '14400');
+    const response = await fetch(MOTIS_BASE + '/api/v6/plan?' + params, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('MOTIS HTTP ' + response.status);
+    const data = await response.json();
+    const results = direct ? data.direct : data.itineraries;
+    if (!Array.isArray(results)) throw new Error('Invalid MOTIS response');
+    return results.map(r => mapMotisItinerary(r, date)).filter(Boolean).slice(0, limit);
 }
