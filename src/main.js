@@ -20,7 +20,6 @@ import { planRoutes } from './routing/multimodal.js';
 // Application state
 let timetable = null;
 let transfers = null;
-let mevoStations = null;
 
 async function init() {
     // Initialize map
@@ -100,8 +99,10 @@ async function loadData() {
     try {
         // Load MEVO stations
         loadingText.textContent = 'Loading MEVO bike stations...';
-        mevoStations = await loadStations();
-        displayBikeStations(mevoStations);
+        displayBikeStations(await loadStations());
+        setInterval(async () => {
+            if (!document.hidden) displayBikeStations(await loadStations());
+        }, 60000);
 
         // Load train stations
         loadingText.textContent = 'Loading train stations...';
@@ -122,6 +123,7 @@ async function handleSearch({ origin, destination, departureTimeSec }) {
 
     try {
         const ownBike = document.getElementById('own-bike-toggle')?.checked ?? false;
+        await loadStations();
         const routes = await planRoutes({
             origin,
             destination,

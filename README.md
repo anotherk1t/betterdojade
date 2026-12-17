@@ -18,24 +18,42 @@ This project was built to solve these personal frustrations with the current sta
 ## Features
 - Multi-modal route planning integrating public transit and bike networks.
 - Dockerized setup for quick local development.
-- Uses GraphHopper and Leaflet for routing and map visualization.
+- MOTIS transit routes with GTFS-RT labels and Leaflet maps.
+- Official MEVO station information, rental and return availability.
 
 ## Roadmap & Planned Features
 - **Bug fixing and polishing**: Current project is not really usable, bus/tram numbers are not displayed, the route graph is not properly mapped for pt, etc.
 - **Go live**: Get the app running somewhere with a domain name. 
 - **Enhanced UI/UX**: Overhauling the user interface for a smoother, more intuitive experience.
 - **Tri-City Live Tracking**: Real-time position tracking for public transit vehicles across Gdańsk, Sopot, and Gdynia.
-- **Live MEVO Availability**: Real-time validation of bike availability and open docking slots at MEVO stations.
 - **Scooter ride sharing support**: Real-time availability of scooters from various operators.
 - **Predictive Analytics**: Advanced delay analysis and arrival time prediction for transit services.
 - **?Money-Saving Route Finder**: Route optimization to find the cheapest journey path across different operators (ZTM, ZKM, SKM, Polregio) based on current ticket tariffs.
 - **?Crowd prediction**: Predict how crowded a bus/tram will be based on historical data and time of day.
 
-## GraphHopper Integration
-This application heavily relies on an external [GraphHopper](https://github.com/graphhopper/graphhopper) routing engine to calculate multimodal routes. 
-- JakosDojade expects a GraphHopper instance (configured with the `pt` public transit module and Tri-City GTFS data) to be running alongside it.
-- **Vite Proxy**: In development mode, Vite automatically proxies all requests made to `/graphhopper/*` directly to `http://host.docker.internal:8989` (or `localhost:8989`), avoiding any CORS issues.
-- **Routing Modules**: The logic for interacting with GraphHopper's Route API and Isochrone API is encapsulated in `src/routing/graphhopper.js` and `src/routing/multimodal.js`.
+## Routing and MEVO
+
+Follow the [MOTIS setup and refresh guide](services/motis/README.md) to
+prepare the timetable and start the service. In development Vite forwards
+`/motis` to `http://127.0.0.1:8080`. In production, proxy that path to the
+service or set `VITE_MOTIS_URL` to a reachable HTTPS base URL before building.
+A static frontend build does not start the routing service.
+
+MOTIS handles transit in Warsaw time. GraphHopper handles street routes
+with surface checks and backs up transit on errors. A valid empty transit
+response stays empty. Street requests can use MOTIS when GraphHopper is
+unreachable. Set `VITE_GRAPH_HOPPER_FALLBACK=false` to run with MOTIS alone.
+MOTIS bike geometry is checked for large detours. The precise unpaved
+percentage check requires GraphHopper surface data. All cycling is beta.
+
+MEVO station metadata and status come from the official Urban Sharing GBFS
+discovery endpoint. The app checks availability once per minute while visible
+and before searches when due. It needs a rentable bike at pickup and a free
+dock at return. Information older than five minutes is excluded. Offline, the
+bundled map shows station locations with unknown availability.
+
+Run `npm run test:run`, `python3 -m unittest discover -s services/motis` and
+`npm run build` to verify the app and data workflow.
 
 ## Prerequisites
 - Node.js (v22.12+)

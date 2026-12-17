@@ -1,3 +1,5 @@
+import { getStationAvailability } from '../data/mevo.js';
+
 /**
  * Map layer management for transit stops and MEVO stations.
  */
@@ -73,7 +75,10 @@ export function displayStops(stops) {
  * Display MEVO bike stations on the map.
  * Similar zoom-based filtering.
  */
+let updateBikeLayer;
+
 export function displayBikeStations(stations) {
+    if (updateBikeLayer) map.off('moveend zoomend', updateBikeLayer);
     const updateStations = () => {
         bikeLayerGroup.clearLayers();
         const zoom = map.getZoom();
@@ -95,7 +100,17 @@ export function displayBikeStations(stations) {
             });
 
             const marker = L.marker([station.lat, station.lon], { icon })
-                .bindTooltip(`${station.name}<br>${station.address}<br>Capacity: ${station.capacity}`, {
+                .bindTooltip(() => {
+                    const el = document.createElement('div');
+                    const live = getStationAvailability(station.id);
+                    const counts = live
+                        ? (live.canRent ? live.bikesAvailable + ' bikes' : 'No rentals') + ' · ' +
+                          (live.canReturn ? live.docksAvailable + ' free docks' : 'No returns') +
+                          ' · ' + new Date(live.lastUpdate).toLocaleTimeString()
+                        : 'Availability unknown';
+                    el.textContent = [station.name, station.address, counts].filter(Boolean).join(' · ');
+                    return el;
+                }, {
                     direction: 'top',
                     offset: [0, -14],
                 });
@@ -104,8 +119,8 @@ export function displayBikeStations(stations) {
         }
     };
 
-    map.on('moveend', updateStations);
-    map.on('zoomend', updateStations);
+    updateBikeLayer = updateStations;
+    map.on('moveend zoomend', updateStations);
     updateStations();
 }
 

@@ -1,3 +1,5 @@
+import { getMotisRoutes } from './motis.js';
+
 /**
  * GraphHopper API client for walking, cycling, and public-transit route geometries.
  * Expects a local GraphHopper server running at http://localhost:8989.
@@ -83,6 +85,14 @@ export function exceedsUnpavedLimit(path, limit = 0.10) {
  * @returns {Promise<{ duration: number, distance: number, geometry: Array<[number, number]> }|null>}
  */
 async function getRoute(from, to, profile) {
+    const direct = profile === 'bike' ? 'BIKE' : 'WALK';
+    const backup = async () => {
+        const routes = await getMotisRoutes(from, to, new Date(), { direct, limit: 1 }).catch(() => []);
+        const leg = routes[0]?.legs[0];
+        if (!leg) return null;
+        return { duration: leg.duration, distance: leg.distance, geometry: leg.geometry };
+    };
+    if (import.meta.env.VITE_GRAPH_HOPPER_FALLBACK === 'false') return backup();
     try {
         const url =
             `${GH_BASE}/route` +
@@ -93,14 +103,14 @@ async function getRoute(from, to, profile) {
             `&locale=en` +
             `&points_encoded=false`;
 
-        const resp = await fetch(url);
+        const resp = await fetch(url, { signal: AbortSignal.timeout(6000) });
         if (!resp.ok) {
             console.warn(`[GraphHopper] HTTP ${resp.status} for ${profile} route`);
-            return null;
+            return backup();
         }
 
         const data = await resp.json();
-        if (!data.paths || data.paths.length === 0) return null;
+        if (!data.paths || data.paths.length === 0) return backup();
 
         const path = data.paths[0];
         if (profile === 'bike' && exceedsUnpavedLimit(path)) {
@@ -120,7 +130,7 @@ async function getRoute(from, to, profile) {
         };
     } catch (e) {
         console.warn(`[GraphHopper] Failed to get ${profile} route:`, e.message);
-        return null;
+        return backup();
     }
 }
 
@@ -195,7 +205,7 @@ export async function getPtRoutes(from, to, departureTime, opts = {}) {
         `&locale=en`;
 
     try {
-        const resp = await fetch(url);
+        const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
         if (!resp.ok) {
             console.warn(`[GraphHopper PT] HTTP ${resp.status}`);
             return [];
