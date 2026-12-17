@@ -84,3 +84,99 @@ it('uses MOTIS for street routing when GraphHopper is disabled', async () => {
         vi.unstubAllEnvs();
     }
 });
+
+describe('MOTIS service days and elapsed time', () => {
+    it('rejects the missing hour and selects the first occurrence of the repeated hour', () => {
+        expect(() => departureOnServiceDay(9000, new Date('2026-03-29T12:00Z'))).toThrow(RangeError);
+        expect(departureOnServiceDay(9000, new Date('2026-10-25T12:00Z')).toISOString())
+            .toBe('2026-10-25T00:30:00.000Z');
+    });
+
+    it.each([
+        ['2026-03-29', 6900, 11100],
+        ['2026-10-25', 10500, 7500],
+    ])('keeps elapsed time separate from Warsaw clock readings on %s', (day, departureTime, arrivalTime) => {
+        const route = mapMotisItinerary({ legs: [{
+            ...leg, startTime: day + 'T00:55:00Z', endTime: day + 'T01:05:00Z',
+            scheduledStartTime: undefined,
+        }] });
+        expect(route).toMatchObject({ departureTime, arrivalTime, totalTime: 600 });
+        expect(route.legs[0]).toMatchObject({ duration: 600, scheduledDepartureTime: null });
+    });
+
+    it('keeps next-day stops and signed GTFS-RT adjustments relative to the request day', () => {
+        const stop = { ...from, stopId: 'via', arrival: '2026-12-17T23:02Z', departure: '2026-12-17T23:03Z' };
+        const route = mapMotisItinerary({ legs: [{
+            ...leg, intermediateStops: [stop], scheduledEndTime: '2026-12-17T23:09Z',
+        }] }, '2026-12-17T22:50Z');
+        const [tram] = route.legs;
+        expect(tram.stops[1]).toMatchObject({ id: 'via', arrivalTime: 86520, departureTime: 86580 });
+        expect(tram.departureTime - tram.scheduledDepartureTime).toBe(60);
+        expect(tram.arrivalTime - tram.scheduledArrivalTime).toBe(-60);
+    });
+});
+
+describe('MOTIS plan responses', () => {
+    it('filters broken alternatives before limiting the requested transit results', async () => {
+        const fetch = mockFetch(jsonResponse({ itineraries: [
+            null, { legs: [] }, { legs: [{ ...leg, from: { ...from, lat: 95 } }] },
+            { legs: [{ ...leg, intermediateStops: {} }] }, { legs: [{ ...leg, intermediateStops: [null] }] },
+            { legs: [{ ...leg, endTime: '2026-12-17T22:00Z' }] },
+            { legs: [leg] }, { legs: [{ ...leg, routeShortName: '2' }] },
+        ] }));
+        const routes = await getMotisRoutes(from, to, leg.startTime, { limit: 1 });
+        expect(routes.map(r => r.legs[0].routeName)).toEqual(['8']);
+        const params = new URL(fetch.mock.calls[0][0], 'https://local.test').searchParams;
+        expect(Object.fromEntries(params)).toMatchObject({
+            toPlace: '54.4415,18.5605', numItineraries: '1', directModes: '',
+            transitModes: 'TRANSIT', preTransitModes: 'WALK', postTransitModes: 'WALK',
+        });
+        expect(params.has('requireBikeTransport')).toBe(false);
+    });
+
+    it.each([null, {}, { itineraries: {} }])('rejects invalid plan envelopes (%j)', async body => {
+        mockFetch(jsonResponse(body));
+        await expect(getMotisRoutes(from, to, leg.startTime)).rejects.toThrow('Invalid MOTIS response');
+    });
+
+    it('rejects HTTP errors before attempting to decode the body', async () => {
+        const json = vi.fn();
+        mockFetch({ ok: false, status: 503, json });
+        await expect(getMotisRoutes(from, to, leg.startTime)).rejects.toThrow('MOTIS HTTP 503');
+        expect(json).not.toHaveBeenCalled();
+    });
+
+    it('passes an eight-second abort signal to the transport', async () => {
+        const controller = new AbortController();
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+        mockFetch(async (_, { signal }) => {
+            controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+            signal.throwIfAborted();
+        });
+        await expect(getMotisRoutes(from, to, leg.startTime)).rejects.toMatchObject({ name: 'TimeoutError' });
+        expect(timeout).toHaveBeenCalledWith(8000);
+    });
+
+    it('drops legs that overlap in absolute time', () => {
+        expect(mapMotisItinerary({ legs: [leg, { ...leg, startTime: '2026-12-17T23:07Z' }] })).toBeNull();
+    });
+
+    it('rejects a bike track that reaches the destination and then doubles back', () => {
+        const bike = {
+            ...leg, mode: 'BIKE', distance: 4500,
+            from: { lat: 38.52, lon: -120.22 }, to: { lat: 38.5, lon: -120.2 },
+            legGeometry: { points: '_p~iF~ps|U_ulLnnqC', precision: 5 },
+        };
+        expect(mapMotisItinerary({ legs: [bike] })).toBeNull();
+        expect(mapMotisItinerary({ legs: [{ ...bike, legGeometry: null }] })?.type).toBe('bike');
+    });
+
+    it('decodes precision five and discards malformed geometry without losing the leg', () => {
+        const geometry = legGeometry => mapMotisItinerary({ legs: [{ ...leg, legGeometry }] }).legs[0].geometry;
+        expect(geometry({ points: '_p~iF~ps|U_ulLnnqC_mqNvxq`@', precision: 5 }))
+            .toEqual([[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+        for (const points of ['??', '!!!', '~~~~~~~', [1, 2]]) {
+            expect(geometry({ points })).toBeNull();
+        }
+    });
+});
