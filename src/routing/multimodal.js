@@ -17,12 +17,12 @@ async function transitRoutes(from, to, date, bike = false) {
     }
 }
 
-export async function planRoutes({ origin, destination, departureTimeSec, ownBike = false, preferredMode }) {
+export async function planRoutes({ origin, destination, departureTimeSec, ownBike = false }) {
     const routes = [];
     const directDistance = haversine(origin.lat, origin.lon, destination.lat, destination.lon);
     const date = departureOnServiceDay(departureTimeSec);
     const [walkRoute, ptRoutes, ptBikeRoutes, personalBike] = await Promise.all([
-        directDistance < 2000 || preferredMode === 'walk'
+        directDistance < 2000
             ? getWalkingRoute(origin, destination).catch(() => null) : null,
         transitRoutes(origin, destination, date),
         ownBike ? transitRoutes(origin, destination, date, true) : [],
@@ -231,12 +231,6 @@ export async function planRoutes({ origin, destination, departureTimeSec, ownBik
         if (!isDup) unique.push(r);
     }
 
-    if (preferredMode) {
-        const preferred = route => preferredMode === 'mevo'
-            ? route.legs.some(l => l.rental?.providerId === 'mevo')
-            : route.type === preferredMode;
-        unique.sort((a, b) => Number(preferred(b)) - Number(preferred(a)));
-    }
     const finalRoutes = unique.slice(0, 7);
 
     // Enrich walk/bike legs with real GraphHopper geometry (replace straight lines)

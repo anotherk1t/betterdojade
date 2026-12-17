@@ -4,7 +4,6 @@
  */
 
 import './style.css';
-import { initPreferences } from './ui/preferences.js';
 
 import { initMap, setOriginMarker, setDestMarker, drawRoute, clearRouteLines, onMapClick } from './ui/map.js';
 import { initLayers, displayStops, displayBikeStations, displayTrainStations, toggleStops, toggleBikeStations, toggleTrainStations, updateVehicles, toggleVehicles } from './ui/layers.js';
@@ -21,7 +20,6 @@ import { planRoutes } from './routing/multimodal.js';
 // Application state
 let timetable = null;
 let transfers = null;
-let preferredMode;
 
 async function init() {
     // Initialize map
@@ -44,19 +42,11 @@ async function init() {
     });
 
     // Initialize search
-    const usePlace = initSearch({
+    initSearch({
         onSearch: handleSearch,
         onMapClick,
         setOriginMarker,
         setDestMarker,
-    });
-
-    initPreferences({
-        onApply: prefs => {
-            preferredMode = prefs.defaultMode;
-            document.getElementById('own-bike-toggle').checked = prefs.ownBike;
-        },
-        onUsePlace: usePlace,
     });
 
     // Layers panel toggle
@@ -139,7 +129,6 @@ async function handleSearch({ origin, destination, departureTimeSec }) {
             destination,
             departureTimeSec,
             ownBike,
-            preferredMode,
         });
 
         displayResults(routes);

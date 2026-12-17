@@ -20,7 +20,6 @@ This project was built to solve these personal frustrations with the current sta
 - Dockerized setup for quick local development.
 - MOTIS transit routes with GTFS-RT labels and Leaflet maps.
 - Official MEVO station information, rental and return availability.
-- Browser-local theme, preferred mode, own-bike default and saved places.
 
 ## Roadmap & Planned Features
 - **Bug fixing and polishing**: Current project is not really usable, bus/tram numbers are not displayed, the route graph is not properly mapped for pt, etc.
@@ -32,7 +31,7 @@ This project was built to solve these personal frustrations with the current sta
 - **?Money-Saving Route Finder**: Route optimization to find the cheapest journey path across different operators (ZTM, ZKM, SKM, Polregio) based on current ticket tariffs.
 - **?Crowd prediction**: Predict how crowded a bus/tram will be based on historical data and time of day.
 
-## Routing and local preferences
+## Routing and MEVO
 
 Follow the [MOTIS setup and refresh guide](services/motis/README.md) to
 prepare the timetable and start the service. In development Vite forwards
@@ -52,10 +51,6 @@ discovery endpoint. The app checks availability once per minute while visible
 and before searches when due. It needs a rentable bike at pickup and a free
 dock at return. Information older than five minutes is excluded. Offline, the
 bundled map shows station locations with unknown availability.
-
-Settings are stored in this browser. The preferred mode sorts matching
-options first. Saving an address does not trigger a network request. Using
-it for From or To opens the address search. Coordinates set a marker directly.
 
 Run `npm run test:run`, `python3 -m unittest discover -s services/motis` and
 `npm run build` to verify the app and data workflow.

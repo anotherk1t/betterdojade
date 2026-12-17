@@ -215,11 +215,9 @@ describe('MOTIS migration', () => {
         }
     });
 
-    it('prioritizes the requested mode without hiding faster alternatives', async () => {
-        gh.getWalkingRoute.mockResolvedValue({ duration: 7200, distance: 10000 });
-        gh.getPtRoutes.mockResolvedValue([ptFixture]);
-        const routes = await planRoutes({ ...params, preferredMode: 'walk' });
-        expect(routes.map(r => r.type)).toEqual(['walk', 'transit']);
+    it('checks MEVO pickup and return separately', async () => {
+        gh.getPtRoutes.mockResolvedValue([]);
+        await planRoutes(params);
         expect(mevo.getStationsNear).toHaveBeenCalledWith(ORIGIN.lat, ORIGIN.lon, 800, 'canRent');
         expect(mevo.getStationsNear).toHaveBeenCalledWith(DEST_FAR.lat, DEST_FAR.lon, 800, 'canReturn');
     });

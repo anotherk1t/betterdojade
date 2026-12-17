@@ -33,8 +33,6 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
 
     // Geocoding on input
     originInput.addEventListener('input', () => {
-        originCoords = null;
-        removeSuggestions('origin-group');
         clearTimeout(geocodeTimeout);
         geocodeTimeout = setTimeout(() => geocodeInput(originInput, 'origin-group', (lat, lon, name) => {
             originCoords = { lat, lon };
@@ -44,8 +42,6 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
     });
 
     destInput.addEventListener('input', () => {
-        destCoords = null;
-        removeSuggestions('dest-group');
         clearTimeout(geocodeTimeout);
         geocodeTimeout = setTimeout(() => geocodeInput(destInput, 'dest-group', (lat, lon, name) => {
             destCoords = { lat, lon };
@@ -79,7 +75,7 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
 
             // Reverse geocode
             reverseGeocode(lat, lon).then(name => {
-                if (name && originCoords?.lat === lat && originCoords.lon === lon) originInput.value = name;
+                if (name) originInput.value = name;
             });
 
             pickMode = null;
@@ -91,7 +87,7 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
             destMapBtn.classList.remove('active');
 
             reverseGeocode(lat, lon).then(name => {
-                if (name && destCoords?.lat === lat && destCoords.lon === lon) destInput.value = name;
+                if (name) destInput.value = name;
             });
 
             pickMode = null;
@@ -133,29 +129,6 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
             departureTimeSec,
         });
     });
-
-    return (target, value) => {
-        clearTimeout(geocodeTimeout);
-        pickMode = null;
-        originMapBtn.classList.remove('active');
-        destMapBtn.classList.remove('active');
-        document.getElementById('map').style.cursor = '';
-        const start = target === 'origin';
-        const input = start ? originInput : destInput;
-        input.value = value;
-        input.focus();
-        removeSuggestions(target + '-group');
-        const pair = value.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-        if (!pair || Math.abs(pair[1]) > 90 || Math.abs(pair[2]) > 180) {
-            input.dispatchEvent(new Event('input'));
-            return;
-        }
-        const coords = { lat: Number(pair[1]), lon: Number(pair[2]) };
-        if (start) originCoords = coords;
-        else destCoords = coords;
-        const mark = start ? setOriginMarker : setDestMarker;
-        mark(coords.lat, coords.lon);
-    };
 }
 
 function setTimeToNow(input) {
@@ -176,12 +149,11 @@ async function geocodeInput(input, groupId, onSelect) {
 
     try {
         const resp = await fetch(
-            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&viewbox=18.35,54.55,18.85,54.25&bounded=1&limit=5`,
+            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&viewbox=18.4,54.45,18.85,54.28&bounded=1&limit=5`,
             { headers: { 'Accept-Language': 'pl,en' } }
         );
         const results = await resp.json();
 
-        if (query !== input.value.trim()) return;
         if (results.length === 0) {
             removeSuggestions(groupId);
             return;
