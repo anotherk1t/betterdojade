@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { configDefaults } from 'vitest/config';
 
 import { cloudflare } from '@cloudflare/vite-plugin';
 
@@ -26,6 +27,7 @@ export default defineConfig({
         environment: 'jsdom',
         globals: true,
         setupFiles: ['./tests/setup.js'],
+        exclude: [...configDefaults.exclude, '.test-sources/**'],
         coverage: {
             provider: 'v8',
             reporter: ['text', 'html'],

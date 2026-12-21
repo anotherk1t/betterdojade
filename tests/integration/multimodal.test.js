@@ -366,6 +366,66 @@ describe('MOTIS migration', () => {
         }
     });
 
+    it('moves a spring-gap departure forward and shares that time with the transit fallback', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date('2026-03-29T12:00Z'));
+        vi.stubEnv('VITE_GRAPH_HOPPER_FALLBACK', 'true');
+        try {
+            gh.getWalkingRoute.mockResolvedValue({ duration: 300, distance: 350 });
+            gh.getPtRoutes.mockResolvedValue([]);
+            const routes = await planRoutes({ ...params, destination: DEST_CLOSE, departureTimeSec: 9000 });
+            const motisUrl = new URL(fetch.mock.calls[0][0], 'https://local.test');
+            expect(motisUrl.searchParams.get('time')).toBe('2026-03-29T03:30:00+02:00');
+            expect(gh.getPtRoutes).toHaveBeenCalledWith(
+                ORIGIN, DEST_CLOSE, '2026-03-29T01:30:00.000Z', expect.any(Object)
+            );
+            expect(routes).toMatchObject([{ type: 'walk', departureTime: 12600, arrivalTime: 12900 }]);
+        } finally {
+            vi.unstubAllEnvs();
+            vi.useRealTimers();
+        }
+    });
+
+    it('falls back on invalid JSON and preserves walking and bicycle request profiles', async () => {
+        fetch.mockResolvedValue({ ok: true, json: async () => JSON.parse('{') });
+        gh.getPtRoutes.mockResolvedValue([ptFixture]);
+        gh.getWalkingRoute.mockResolvedValue(null);
+        gh.getCyclingRoute.mockResolvedValue(null);
+        const routes = await planRoutes({ ...params, ownBike: true });
+        expect(gh.getPtRoutes).toHaveBeenCalledTimes(2);
+        for (const [limitSolutions, egressProfile] of [[5, 'foot'], [3, 'bike']]) {
+            expect(gh.getPtRoutes).toHaveBeenCalledWith(ORIGIN, DEST_FAR, expect.any(String), {
+                limitSolutions, accessProfile: 'foot', egressProfile,
+            });
+        }
+        expect(routes.map(route => route.type)).toEqual(['transit']);
+    });
+
+    it('keeps personal bike plus rail separate from direct cycling and transit-only options', async () => {
+        const bike = {
+            mode: 'BIKE', from: ORIGIN, to: ptFixture.legs[1].from,
+            startTime: '2026-12-17T07:00Z', endTime: '2026-12-17T07:02Z', distance: 180,
+        };
+        const train = {
+            mode: 'REGIONAL_RAIL', routeId: 'gtfs-skm_19', from: bike.to, to: DEST_FAR,
+            startTime: '2026-12-17T07:05Z', endTime: '2026-12-17T07:20Z',
+        };
+        fetch.mockImplementation(async url => ({
+            ok: true, json: async () => ({ itineraries: url.includes('requireBikeTransport=true')
+                ? [{ legs: [bike, train] }, { legs: [train] }] : [{ legs: [train] }] }),
+        }));
+        gh.getCyclingRoute.mockResolvedValue({ duration: 1800, distance: 12000 });
+        vi.useFakeTimers().setSystemTime(new Date('2026-12-17T06:00Z'));
+        try {
+            const routes = await planRoutes({ ...params, ownBike: true });
+            expect(routes.map(route => route.type)).toEqual(['transit', 'hybrid', 'bike']);
+            expect(routes[1].legs.map(l => l.mode)).toEqual(['bike', 'skm']);
+            expect(routes[1].totalTime).toBe(1200);
+            expect(gh.getPtRoutes).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('checks MEVO pickup and return separately', async () => {
         gh.getPtRoutes.mockResolvedValue([]);
         await planRoutes(params);
