@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 
 preferences=0c7cead8532bd533e69c4afc1435a3a6372da297
