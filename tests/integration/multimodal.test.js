@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from '../setup.js';
 
 vi.mock('../../src/routing/graphhopper.js', () => ({
     getWalkingRoute: vi.fn(),
@@ -180,6 +181,156 @@ describe('planRoutes', () => {
 
         const arrivals = routes.map(r => r.arrivalTime);
         expect(arrivals).toEqual([...arrivals].sort((a, b) => a - b));
+    });
+});
+
+describe('MEVO and public transport', () => {
+    const boarding = { lat: 54.356, lon: 18.650, name: 'Boarding stop' };
+    const alighting = { lat: 54.444, lon: 18.650, name: 'Alighting stop' };
+    const transferArrival = { lat: 54.400, lon: 18.650, name: 'Tram transfer stop' };
+    const transferDeparture = { lat: 54.401, lon: 18.650, name: 'Bus transfer stop' };
+    const originStation = { id: 'origin', name: 'Origin', lat: 54.3506, lon: 18.650 };
+    const boardingStation = { id: 'board', name: 'Boarding', lat: 54.3554, lon: 18.650 };
+    const alightingStation = { id: 'alight', name: 'Alighting', lat: 54.4446, lon: 18.650 };
+    const destinationStation = { id: 'destination', name: 'Destination', lat: 54.4494, lon: 18.650 };
+    const params = { origin: ORIGIN, destination: DEST_FAR, departureTimeSec: DEP };
+
+    function mockStations(...unavailable) {
+        const stations = [
+            { point: ORIGIN, item: originStation, radius: 800, action: 'canRent' },
+            { point: boarding, item: boardingStation, radius: 500, action: 'canReturn' },
+            { point: alighting, item: alightingStation, radius: 500, action: 'canRent' },
+            { point: DEST_FAR, item: destinationStation, radius: 800, action: 'canReturn' },
+        ];
+        mevo.getStationsNear.mockImplementation((lat, lon, radius, action) => {
+            const station = stations.find(entry =>
+                entry.point.lat === lat && entry.point.lon === lon &&
+                entry.radius === radius && entry.action === action
+            );
+            return station && !unavailable.includes(station.item)
+                ? [{ item: station.item, distance: 67 }]
+                : [];
+        });
+    }
+
+    function cyclingRoute(from, to) {
+        return from === originStation && to === destinationStation
+            ? { duration: 2400, distance: 11000 }
+            : { duration: 120, distance: 550 };
+    }
+
+    function rentalLegs(route) {
+        return route.legs.filter(leg => leg.rental?.providerId === 'mevo');
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers().setSystemTime(new Date('2026-12-17T06:00:00Z'));
+        fetch.mockResolvedValue(jsonResponse({ itineraries: [{ legs: [
+            {
+                mode: 'TRAM', routeShortName: '6', realTime: true, from: boarding, to: transferArrival,
+                startTime: '2026-12-17T07:04:00Z', endTime: '2026-12-17T07:11:40Z',
+            },
+            {
+                mode: 'WALK', from: transferArrival, to: transferDeparture,
+                startTime: '2026-12-17T07:11:40Z', endTime: '2026-12-17T07:12:40Z',
+            },
+            {
+                mode: 'BUS', routeShortName: '132', from: transferDeparture, to: alighting,
+                startTime: '2026-12-17T07:13:00Z', endTime: '2026-12-17T07:19:00Z',
+            },
+        ] }] }));
+        mockStations();
+        gh.getWalkingRoute.mockResolvedValue({ duration: 60, distance: 67 });
+        gh.getCyclingRoute.mockImplementation(async (from, to) => cyclingRoute(from, to));
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it('offers rentals before transit, after transit and at both ends', async () => {
+        const routes = await planRoutes(params);
+        const transit = routes.find(route => route.type === 'transit');
+        const hybrids = routes.filter(route => route.type === 'hybrid');
+        expect(hybrids).toHaveLength(3);
+        expect(transit.legs[0]).toMatchObject({
+            mode: 'tram', departureTime: DEP + 240, realTime: true,
+        });
+        expect(gh.getPtRoutes).not.toHaveBeenCalled();
+
+        const scenarios = [
+            {
+                modes: ['walk', 'bike', 'walk', 'tram', 'walk', 'transit', 'walk'],
+                rentals: [['MEVO Origin', 'MEVO Boarding']],
+                duration: 1200,
+            },
+            {
+                modes: ['walk', 'tram', 'walk', 'transit', 'walk', 'bike', 'walk'],
+                rentals: [['MEVO Alighting', 'MEVO Destination']],
+                duration: 1380,
+            },
+            {
+                modes: ['walk', 'bike', 'walk', 'tram', 'walk', 'transit', 'walk', 'bike', 'walk'],
+                rentals: [['MEVO Origin', 'MEVO Boarding'], ['MEVO Alighting', 'MEVO Destination']],
+                duration: 1380,
+            },
+        ];
+        const actual = hybrids.map(route => ({
+            modes: route.legs.map(leg => leg.mode),
+            rentals: rentalLegs(route).map(leg => [leg.from.name, leg.to.name]),
+            duration: route.totalTime,
+        }));
+        expect(actual).toEqual(expect.arrayContaining(scenarios));
+
+        for (const route of hybrids) {
+            expect(route).toMatchObject({
+                departureTime: DEP, arrivalTime: DEP + route.totalTime,
+            });
+            const firstTransitIndex = route.legs.findIndex(leg => leg.mode === 'tram');
+            expect(route.legs.slice(firstTransitIndex, firstTransitIndex + 3)).toEqual(transit.legs);
+
+            if (route.legs[1].mode === 'bike') {
+                expect(route.legs[firstTransitIndex - 1].arrivalTime).toBe(transit.departureTime);
+            }
+        }
+    });
+
+    it('discards MEVO access when it reaches the transit stop one second late', async () => {
+        gh.getCyclingRoute.mockImplementation(async (from, to) =>
+            to === boardingStation ? { duration: 121, distance: 550 } : cyclingRoute(from, to)
+        );
+        const routes = await planRoutes(params);
+        const hybrids = routes.filter(route => route.type === 'hybrid');
+        expect(gh.getCyclingRoute).toHaveBeenCalledWith(originStation, boardingStation);
+        expect(hybrids).toHaveLength(1);
+        expect(rentalLegs(hybrids[0]).map(leg => leg.from.name)).toEqual(['MEVO Alighting']);
+        expect(routes.map(route => route.type)).toContain('transit');
+    });
+
+    it.each([
+        ['a return dock at the boarding stop', boardingStation, 'MEVO Alighting'],
+        ['a rental bike at the alighting stop', alightingStation, 'MEVO Origin'],
+    ])('keeps the other alternatives when there is no %s', async (_, unavailable, remainingPickup) => {
+        mockStations(unavailable);
+        const routes = await planRoutes(params);
+        const hybrids = routes.filter(route => route.type === 'hybrid');
+        expect(hybrids).toHaveLength(1);
+        expect(rentalLegs(hybrids[0]).map(leg => leg.from.name)).toEqual([remainingPickup]);
+        expect(routes.map(route => route.type).sort()).toEqual(['bike', 'hybrid', 'transit']);
+    });
+
+    it.each([
+        ['access', originStation, boardingStation, 'MEVO Alighting'],
+        ['egress', alightingStation, destinationStation, 'MEVO Origin'],
+    ])('keeps the other alternatives when MEVO %s cycling fails', async (_, pickup, dropoff, remainingPickup) => {
+        gh.getCyclingRoute.mockImplementation(async (from, to) => {
+            if (from === pickup && to === dropoff) throw new Error('Cycling route unavailable');
+            return cyclingRoute(from, to);
+        });
+        const routes = await planRoutes(params);
+        const hybrids = routes.filter(route => route.type === 'hybrid');
+        expect(gh.getCyclingRoute).toHaveBeenCalledWith(pickup, dropoff);
+        expect(hybrids).toHaveLength(1);
+        expect(rentalLegs(hybrids[0]).map(leg => leg.from.name)).toEqual([remainingPickup]);
+        expect(routes.map(route => route.type).sort()).toEqual(['bike', 'hybrid', 'transit']);
     });
 });
 
