@@ -11,15 +11,9 @@ import { startPolling, stopPolling } from './data/liveVehicles.js';
 import { initSearch, setSearchLoading } from './ui/search.js';
 import { initResults, displayResults, storeRouteData, hideResults } from './ui/results.js';
 
-import { fetchTimetable } from './data/ztm.js';
 import { loadStations } from './data/mevo.js';
 import { loadTrainStations } from './data/trains.js';
-import { buildTransferLinks } from './routing/graph.js';
 import { planRoutes } from './routing/multimodal.js';
-
-// Application state
-let timetable = null;
-let transfers = null;
 
 async function init() {
     // Initialize map
