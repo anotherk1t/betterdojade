@@ -116,6 +116,10 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
             return;
         }
 
+        if (!timeInput.value) {
+            showError('Please choose a departure time');
+            return;
+        }
         const timeParts = timeInput.value.split(':');
         const departureTimeSec = parseInt(timeParts[0]) * 3600 + parseInt(timeParts[1]) * 60;
 
@@ -128,8 +132,9 @@ export function initSearch({ onSearch, onMapClick, setOriginMarker, setDestMarke
 }
 
 function setTimeToNow(input) {
-    const now = new Date();
-    input.value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    input.value = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit',
+    }).format(new Date());
 }
 
 /**

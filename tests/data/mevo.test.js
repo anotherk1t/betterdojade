@@ -17,6 +17,7 @@ describe('mevo', () => {
     beforeEach(async () => {
         // Re-import the module fresh so the module-level `stations` cache resets.
         vi.resetModules();
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
         mevo = await import('../../src/data/mevo.js');
     });
 
@@ -62,7 +63,47 @@ describe('mevo', () => {
         expect(near.map(n => n.item.id)).toEqual(['s1']);
     });
 
-    it('getStationAvailability returns null (not implemented)', async () => {
-        await expect(mevo.getStationAvailability('s1')).resolves.toBeNull();
+    it('never fabricates availability from the snapshot', async () => {
+        await mevo.loadStations();
+        expect(mevo.getStationAvailability('s1')).toBeNull();
+    });
+});
+
+describe('official MEVO GBFS', () => {
+    async function setup(age = 0) {
+        vi.resetModules();
+        const mevo = await import('../../src/data/mevo.js');
+        const now = Math.floor(Date.now() / 1000) - age;
+        const stations = ['A', 'B', 'C'].map(station_id => ({ station_id, name: station_id, lat: 54.35, lon: 18.65 }));
+        const feeds = ['station_information', 'station_status'].map(name => ({
+            name, url: 'https://gbfs.urbansharing.com/rowermevo.pl/' + name + '.json',
+        }));
+        const requests = vi.fn();
+        for (const body of [
+            { data: { pl: { feeds } } },
+            { data: { stations } },
+            { last_updated: now, data: { stations: stations.map((row, i) => ({
+                ...row, is_installed: i !== 2, is_renting: true, is_returning: true,
+                num_bikes_available: i === 1 ? 0 : 3, num_docks_available: i === 0 ? 0 : 4,
+            })) } },
+        ]) requests.mockResolvedValueOnce({ ok: true, json: async () => body });
+        vi.stubGlobal('fetch', requests);
+        await Promise.all([mevo.loadStations(), mevo.loadStations()]);
+        return mevo;
+    }
+
+    it('discovers feeds once, identifies the client and separates pickup from return', async () => {
+        const mevo = await setup();
+        expect(fetch).toHaveBeenCalledTimes(3);
+        for (const [, options] of fetch.mock.calls) expect(options.headers['Client-Identifier']).toBeTruthy();
+        expect(mevo.getStationsNear(54.35, 18.65, 800, 'canRent').map(s => s.item.id)).toEqual(['A']);
+        expect(mevo.getStationsNear(54.35, 18.65, 800, 'canReturn').map(s => s.item.id)).toEqual(['B']);
+    });
+
+    it('keeps the map but excludes stale availability from planning', async () => {
+        const mevo = await setup(600);
+        expect(mevo.getStations()).toHaveLength(3);
+        expect(mevo.getStationAvailability('A')).toBeNull();
+        expect(mevo.getStationsNear(54.35, 18.65, 800, 'canRent')).toHaveLength(0);
     });
 });
