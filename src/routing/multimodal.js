@@ -1,4 +1,4 @@
-import { getMotisRoutes, departureOnServiceDay } from './motis.js';
+import { getMotisRoutes, departureOnServiceDay, secondsOnServiceDay } from './motis.js';
 import { haversine, estimateWalkTime } from './geo.js';
 import { getStationsNear } from '../data/mevo.js';
 import { getWalkingRoute, getCyclingRoute, getPtRoutes } from './graphhopper.js';
@@ -17,10 +17,12 @@ async function transitRoutes(from, to, date, bike = false) {
     }
 }
 
-export async function planRoutes({ origin, destination, departureTimeSec, ownBike = false }) {
+export async function planRoutes({ origin, destination, departureTimeSec: requestedDepartureTimeSec, ownBike = false }) {
     const routes = [];
     const directDistance = haversine(origin.lat, origin.lon, destination.lat, destination.lon);
-    const date = departureOnServiceDay(departureTimeSec);
+    const today = new Date();
+    const date = departureOnServiceDay(requestedDepartureTimeSec, today);
+    const departureTimeSec = secondsOnServiceDay(date, today);
     const [walkRoute, ptRoutes, ptBikeRoutes, personalBike] = await Promise.all([
         directDistance < 2000
             ? getWalkingRoute(origin, destination).catch(() => null) : null,

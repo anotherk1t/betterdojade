@@ -86,8 +86,12 @@ it('uses MOTIS for street routing when GraphHopper is disabled', async () => {
 });
 
 describe('MOTIS service days and elapsed time', () => {
-    it('rejects the missing hour and selects the first occurrence of the repeated hour', () => {
-        expect(() => departureOnServiceDay(9000, new Date('2026-03-29T12:00Z'))).toThrow(RangeError);
+    it('preserves fractional seconds on a summer service day', () => {
+        expect(departureOnServiceDay(28800.5, new Date('2026-07-21T12:00Z')).toISOString())
+            .toBe('2026-07-21T06:00:00.500Z');
+    });
+
+    it('selects the first occurrence of the repeated autumn hour', () => {
         expect(departureOnServiceDay(9000, new Date('2026-10-25T12:00Z')).toISOString())
             .toBe('2026-10-25T00:30:00.000Z');
     });
@@ -120,7 +124,6 @@ describe('MOTIS plan responses', () => {
     it('filters broken alternatives before limiting the requested transit results', async () => {
         const fetch = mockFetch(jsonResponse({ itineraries: [
             null, { legs: [] }, { legs: [{ ...leg, from: { ...from, lat: 95 } }] },
-            { legs: [{ ...leg, intermediateStops: {} }] }, { legs: [{ ...leg, intermediateStops: [null] }] },
             { legs: [{ ...leg, endTime: '2026-12-17T22:00Z' }] },
             { legs: [leg] }, { legs: [{ ...leg, routeShortName: '2' }] },
         ] }));
@@ -157,8 +160,49 @@ describe('MOTIS plan responses', () => {
         expect(timeout).toHaveBeenCalledWith(8000);
     });
 
-    it('drops legs that overlap in absolute time', () => {
-        expect(mapMotisItinerary({ legs: [leg, { ...leg, startTime: '2026-12-17T23:07Z' }] })).toBeNull();
+    it('skips a fully covered stationary walk while keeping the connecting trips', () => {
+        const walk = {
+            from: to, to, mode: 'WALK', distance: 0,
+            startTime: '2026-12-17T23:07Z', endTime: '2026-12-17T23:08Z',
+        };
+        const onward = {
+            from: to, to: from, mode: 'BUS', routeShortName: '2',
+            startTime: '2026-12-17T23:10Z', endTime: '2026-12-17T23:20Z',
+        };
+        const result = mapMotisItinerary({ legs: [leg, walk, onward] });
+        expect(result.legs.map(l => l.routeName)).toEqual(['8', '2']);
+        expect(result.legs[0].to).toEqual(result.legs[1].from);
+        expect(result.totalTime).toBe(1320);
+    });
+
+    it('discards an impossible overlap without losing other complete alternatives', async () => {
+        const connection = {
+            from: to, to: from, mode: 'BUS', routeShortName: '2',
+            startTime: '2026-12-17T23:07Z', endTime: '2026-12-17T23:20Z',
+        };
+        const movingWalk = { ...connection, mode: 'WALK', endTime: leg.endTime };
+        mockFetch(jsonResponse({
+            itineraries: [{ legs: [leg, connection] }, { legs: [leg, movingWalk] }, { legs: [leg] }],
+        }));
+        const routes = await getMotisRoutes(from, to, leg.startTime);
+        expect(routes.map(route => route.legs.map(l => l.routeName))).toEqual([['8']]);
+    });
+
+    it('keeps the itinerary when only optional intermediate stops are malformed', () => {
+        const valid = { ...from, name: 'Intermediate stop' };
+        const stops = [null, valid, { ...from, lat: 91 }];
+        const result = mapMotisItinerary({ legs: [{ ...leg, intermediateStops: stops }] });
+        expect(result.legs[0].stops.map(stop => stop.name)).toEqual(['A', 'Intermediate stop', 'B']);
+        const noIntermediateStops = mapMotisItinerary({ legs: [{ ...leg, intermediateStops: {} }] });
+        expect(noIntermediateStops.legs[0].stops.map(stop => stop.name)).toEqual(['A', 'B']);
+    });
+
+    it('requires string timestamps and leaves invalid optional schedule times unavailable', () => {
+        expect(mapMotisItinerary({ legs: [{ ...leg, startTime: Date.parse(leg.startTime) }] })).toBeNull();
+        const result = mapMotisItinerary({
+            legs: [{ ...leg, scheduledStartTime: Date.parse(leg.scheduledStartTime) }],
+        });
+        expect(result.legs[0].scheduledDepartureTime).toBeNull();
     });
 
     it('rejects a bike track that reaches the destination and then doubles back', () => {
@@ -177,6 +221,9 @@ describe('MOTIS plan responses', () => {
             .toEqual([[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
         for (const points of ['??', '!!!', '~~~~~~~', [1, 2]]) {
             expect(geometry({ points })).toBeNull();
+        }
+        for (const precision of [-1, 5.5, 8, '6']) {
+            expect(geometry({ points: leg.legGeometry.points, precision })).toBeNull();
         }
     });
 });

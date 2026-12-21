@@ -13,14 +13,24 @@ function localISO(date) {
     return wall + '+' + String(hours).padStart(2, '0') + ':00';
 }
 
+function serviceMidnight(date) {
+    return Date.parse(localISO(date).slice(0, 10) + 'T00:00:00Z');
+}
+
+function wallTimeMs(date) {
+    return Date.parse(localISO(date).slice(0, 19) + 'Z');
+}
+
+export function secondsOnServiceDay(date, serviceDay) {
+    return (wallTimeMs(date) + date.getUTCMilliseconds() - serviceMidnight(serviceDay)) / 1000;
+}
+
 export function departureOnServiceDay(seconds, today = new Date()) {
-    const midnight = Date.parse(localISO(today).slice(0, 10) + 'T00:00:00Z');
-    const wall = midnight + seconds * 1000;
-    for (const offset of [2, 1]) {
-        const date = new Date(wall - offset * 3600000);
-        if (localISO(date).slice(0, 19) === new Date(wall).toISOString().slice(0, 19)) return date;
-    }
-    throw new RangeError('Invalid Warsaw departure time');
+    const wall = serviceMidnight(today) + seconds * 1000;
+    const summerTime = new Date(wall - 7200000);
+    if (wallTimeMs(summerTime) === Math.floor(wall / 1000) * 1000) return summerTime;
+    // The pre-transition offset moves a nonexistent spring departure forward by the gap.
+    return new Date(wall - 3600000);
 }
 
 function decodeGeometry(geometry) {
@@ -80,11 +90,11 @@ export function mapMotisItinerary(itinerary, reference) {
     if (!Array.isArray(itinerary?.legs) || !itinerary.legs.length) return null;
     const start = new Date(reference ?? itinerary.startTime ?? itinerary.legs[0]?.startTime);
     if (!Number.isFinite(start.getTime())) return null;
-    const midnight = Date.parse(localISO(start).slice(0, 10) + 'T00:00:00Z');
+    const midnight = serviceMidnight(start);
     function seconds(value) {
+        if (typeof value !== 'string') return null;
         const date = new Date(value);
-        if (typeof value !== 'string' || !Number.isFinite(date.getTime())) return null;
-        return (Date.parse(localISO(date).slice(0, 19) + 'Z') - midnight) / 1000;
+        return Number.isFinite(date.getTime()) ? (wallTimeMs(date) - midnight) / 1000 : null;
     }
     function place(p) {
         return {
@@ -100,14 +110,21 @@ export function mapMotisItinerary(itinerary, reference) {
     let previousEnd = null;
     for (const raw of itinerary.legs) {
         if (!raw?.mode || raw.cancelled || !validPlace(raw.from) || !validPlace(raw.to)) return null;
-        const stops = raw.intermediateStops ?? [];
-        if (!Array.isArray(stops) || !stops.every(validPlace)) return null;
+        const stops = Array.isArray(raw.intermediateStops) ? raw.intermediateStops.filter(validPlace) : [];
         const departureTime = seconds(raw.startTime);
         const arrivalTime = seconds(raw.endTime);
+        if (departureTime == null || arrivalTime == null) return null;
         const startMs = Date.parse(raw.startTime);
         const endMs = Date.parse(raw.endTime);
-        if (departureTime == null || arrivalTime == null || endMs < startMs ||
-            (previousEnd != null && startMs < previousEnd)) return null;
+        if (endMs < startMs) return null;
+        if (previousEnd != null && startMs < previousEnd) {
+            const previousStop = legs.at(-1).to;
+            // A covered stationary walk can be skipped without changing the route's connection.
+            if (raw.mode === 'WALK' && endMs <= previousEnd && (raw.distance ?? 0) === 0 &&
+                raw.from.lat === previousStop.lat && raw.from.lon === previousStop.lon &&
+                raw.to.lat === previousStop.lat && raw.to.lon === previousStop.lon) continue;
+            return null;
+        }
         previousEnd = endMs;
         const mode = classify(raw);
         const leg = {

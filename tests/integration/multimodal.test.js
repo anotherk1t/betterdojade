@@ -366,6 +366,25 @@ describe('MOTIS migration', () => {
         }
     });
 
+    it('moves a spring-gap departure forward and shares that time with the transit fallback', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date('2026-03-29T12:00Z'));
+        vi.stubEnv('VITE_GRAPH_HOPPER_FALLBACK', 'true');
+        try {
+            gh.getWalkingRoute.mockResolvedValue({ duration: 300, distance: 350 });
+            gh.getPtRoutes.mockResolvedValue([]);
+            const routes = await planRoutes({ ...params, destination: DEST_CLOSE, departureTimeSec: 9000 });
+            const motisUrl = new URL(fetch.mock.calls[0][0], 'https://local.test');
+            expect(motisUrl.searchParams.get('time')).toBe('2026-03-29T03:30:00+02:00');
+            expect(gh.getPtRoutes).toHaveBeenCalledWith(
+                ORIGIN, DEST_CLOSE, '2026-03-29T01:30:00.000Z', expect.any(Object)
+            );
+            expect(routes).toMatchObject([{ type: 'walk', departureTime: 12600, arrivalTime: 12900 }]);
+        } finally {
+            vi.unstubAllEnvs();
+            vi.useRealTimers();
+        }
+    });
+
     it('falls back on invalid JSON and preserves walking and bicycle request profiles', async () => {
         fetch.mockResolvedValue({ ok: true, json: async () => JSON.parse('{') });
         gh.getPtRoutes.mockResolvedValue([ptFixture]);
