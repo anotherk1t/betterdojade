@@ -109,7 +109,6 @@ const REFRESH_MS = 60000;
 let rows = [], sortKey = 'lead_time_min', sortDir = 1, filter = '';  // default: soonest-departing first
 
 const fmtDelay = s => {
-  if (s === null || s === undefined) return '—';
   const a = Math.abs(s), m = Math.floor(a/60), sec = a%60;
   const t = m ? `${m}m${sec? ' '+sec+'s':''}` : `${sec}s`;
   if (s > 30) return `+${t} late`;
@@ -163,7 +162,10 @@ async function loadLive(){
       lead_time_min: Number(p.lead_time_min), ztm_delay_s: Number(p.ztm_delay_s),
       model_final_s: Number(p.model_final_s), divergence_s: Number(p.divergence_s),
     }));
-    st.className='live small'; tx.textContent = `live · ${rows.length} departures · updated just now`;
+    const incomplete = d.predictions.length - rows.length;
+    const skipped = incomplete ? ` · ${incomplete} incomplete records skipped` : '';
+    st.className='live small';
+    tx.textContent = `live · ${rows.length} departures${skipped} · updated just now`;
     document.getElementById('banner').style.display='none';
     renderLive();
   }catch(e){
