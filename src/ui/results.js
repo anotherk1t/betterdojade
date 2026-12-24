@@ -127,10 +127,17 @@ function createRouteCard(route, index) {
         } else if (leg.mode === 'walk') {
             label += ` ${formatDuration(leg.duration)}`;
         } else if (leg.mode === 'bike') {
-            label += ` ${formatDuration(leg.duration)}`;
+            label += (leg.rental ? ' MEVO ' : ' ') + formatDuration(leg.duration);
         }
 
+        if (leg.realTime) label += ' · GTFS-RT';
         badge.textContent = label;
+        if (leg.mode === 'bike') {
+            const beta = document.createElement('span');
+            beta.className = 'bike-beta-label';
+            beta.textContent = 'BETA';
+            badge.appendChild(beta);
+        }
         legsRow.appendChild(badge);
     });
 
@@ -153,7 +160,7 @@ function createRouteCard(route, index) {
         if (leg.mode === 'walk') {
             descEl.textContent = `🚶 Walk ${fromName ? 'from ' + fromName : ''} ${toName ? 'to ' + toName : ''} (${formatDuration(leg.duration)})`;
         } else if (leg.mode === 'bike') {
-            descEl.textContent = `🚲 Bike ${fromName ? 'from ' + fromName : ''} ${toName ? 'to ' + toName : ''} (${formatDuration(leg.duration)})`;
+            descEl.textContent = `🚲 Bike (BETA) ${fromName ? 'from ' + fromName : ''} ${toName ? 'to ' + toName : ''} (${formatDuration(leg.duration)})`;
         } else {
             const mLabel = modeLabels[leg.mode] || 'Bus';
             const rName = leg.routeName || '';
@@ -161,6 +168,9 @@ function createRouteCard(route, index) {
             descEl.textContent = `${modeIcons[leg.mode] || '🚌'} ${transitDesc}: ${fromName} → ${toName}`;
         }
 
+        if (leg.realTime && leg.scheduledDepartureTime != null) {
+            descEl.textContent += ' · GTFS-RT (scheduled ' + formatTime(leg.scheduledDepartureTime) + ')';
+        }
         detail.appendChild(timeEl);
         detail.appendChild(descEl);
         details.appendChild(detail);

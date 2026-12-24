@@ -109,7 +109,6 @@ const REFRESH_MS = 60000;
 let rows = [], sortKey = 'lead_time_min', sortDir = 1, filter = '';  // default: soonest-departing first
 
 const fmtDelay = s => {
-  if (s === null || s === undefined) return '—';
   const a = Math.abs(s), m = Math.floor(a/60), sec = a%60;
   const t = m ? `${m}m${sec? ' '+sec+'s':''}` : `${sec}s`;
   if (s > 30) return `+${t} late`;
@@ -154,13 +153,19 @@ async function loadLive(){
     if(!r.ok) throw new Error('HTTP '+r.status);
     const d = await r.json();
     // Normalize once so a single malformed row can't throw and break the whole table.
-    const num = v => Number.isFinite(+v) ? +v : 0;
-    rows = (d.predictions || []).map(p => ({
+    if (!Array.isArray(d?.predictions)) throw new Error('Invalid predictions');
+    const numeric = v => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(+v);
+    rows = d.predictions.filter(p => p &&
+      [p.lead_time_min, p.ztm_delay_s, p.model_final_s, p.divergence_s].every(numeric)
+    ).map(p => ({
       route: String(p.route ?? ''), headsign: String(p.headsign ?? ''), stop_name: String(p.stop_name ?? ''),
-      lead_time_min: num(p.lead_time_min), ztm_delay_s: num(p.ztm_delay_s),
-      model_final_s: num(p.model_final_s), divergence_s: num(p.divergence_s),
+      lead_time_min: Number(p.lead_time_min), ztm_delay_s: Number(p.ztm_delay_s),
+      model_final_s: Number(p.model_final_s), divergence_s: Number(p.divergence_s),
     }));
-    st.className='live small'; tx.textContent = `live · ${rows.length} departures · updated just now`;
+    const incomplete = d.predictions.length - rows.length;
+    const skipped = incomplete ? ` · ${incomplete} incomplete records skipped` : '';
+    st.className='live small';
+    tx.textContent = `live · ${rows.length} departures${skipped} · updated just now`;
     document.getElementById('banner').style.display='none';
     renderLive();
   }catch(e){
