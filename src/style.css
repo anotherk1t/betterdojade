@@ -763,7 +763,7 @@ input {
   z-index: 1000 !important;
 }
 
-/* Live vehicle markers */
+/* Vehicle markers */
 .vehicle-dot {
   display: flex;
   align-items: center;
@@ -790,15 +790,8 @@ input {
   z-index: 2000 !important;
 }
 
-.live-icon {
+.vehicle-icon {
   animation: none;
-}
-.toggle-label input:checked ~ .live-icon {
-  animation: pulse-live 2s infinite;
-}
-@keyframes pulse-live {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
 }
 
 .leaflet-marker-icon.origin-marker,

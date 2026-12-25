@@ -63,7 +63,7 @@ describe('delay dashboard', () => {
             .toEqual(['1m 30s early', '+2m late', '+210s']);
         expect(rows[1].cells[4].textContent).toBe('on time');
         expect(doc.getElementById('shown').textContent).toContain('1 on-time hidden');
-        expect(doc.getElementById('statustxt').textContent).toBe('live · 3 departures · updated just now');
+        expect(doc.getElementById('statustxt').textContent).toBe('Feed status · 3 departures · updated periodically');
     });
 
     it('counts incomplete records separately from hidden on-time departures', async () => {
@@ -74,14 +74,14 @@ describe('delay dashboard', () => {
         expect(doc.querySelectorAll('#livebody tr')).toHaveLength(1);
         expect(doc.querySelector('#livebody .late').textContent).toBe('+2m late');
         expect(doc.getElementById('statustxt').textContent)
-            .toBe('live · 2 departures · 3 incomplete records skipped · updated just now');
+            .toBe('Feed status · 2 departures · 3 incomplete records skipped · updated periodically');
         expect(doc.getElementById('shown').textContent).toBe('1 delayed · 1 on-time hidden');
     });
 
     it('reports an entirely incomplete response without showing fake departures', async () => {
         const doc = await render(jsonResponse({ predictions: [null, { ...row, divergence_s: '' }] }));
         expect(doc.getElementById('statustxt').textContent)
-            .toBe('live · 0 departures · 2 incomplete records skipped · updated just now');
+            .toBe('Feed status · 0 departures · 2 incomplete records skipped · updated periodically');
         expect(doc.getElementById('shown').textContent).toBe('0 delayed');
         expect(doc.querySelectorAll('#livebody tr')).toHaveLength(0);
     });

@@ -1,0 +1,7 @@
+tunnel: <TUNNEL_ID>
+credentials-file: /home/yan/.cloudflared/<TUNNEL_ID>.json
+
+ingress:
+  - hostname: delays.example.com
+    service: http://127.0.0.1:8091
+  - service: http_status:404

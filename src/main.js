@@ -64,7 +64,7 @@ async function init() {
     document.getElementById('toggle-trains').addEventListener('change', (e) => {
         toggleTrainStations(e.target.checked);
     });
-    document.getElementById('toggle-live').addEventListener('change', (e) => {
+    document.getElementById('toggle-vehicles').addEventListener('change', (e) => {
         if (e.target.checked) {
             toggleVehicles(true);
             startPolling(({ vehicles }) => updateVehicles(vehicles));
