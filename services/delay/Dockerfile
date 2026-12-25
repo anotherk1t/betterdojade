@@ -9,4 +9,4 @@ COPY . .
 
 EXPOSE 8091
 
-CMD ["python", "delay_service.py", "--models", "model", "--estimations", "/data/estimations", "--port", "8091", "--poll", "60"]
+CMD ["python", "delay_service.py", "--host", "0.0.0.0", "--models", "model", "--estimations", "/data/estimations", "--port", "8091", "--poll", "60"]

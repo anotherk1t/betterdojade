@@ -259,6 +259,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--models', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model'))
     ap.add_argument('--estimations', default='data/estimations')
+    ap.add_argument('--host', default='127.0.0.1')
     ap.add_argument('--port', type=int, default=8091)
     ap.add_argument('--poll', type=int, default=60)
     args = ap.parse_args()
@@ -270,8 +271,8 @@ def main():
     print(f'  events={len(store.events)} predictions={store.get()["count"]}', flush=True)
 
     threading.Thread(target=store.run_loop, daemon=True).start()
-    httpd = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(store))
-    print(f'Serving on 127.0.0.1:{args.port} (/healthz /predictions)', flush=True)
+    httpd = ThreadingHTTPServer((args.host, args.port), make_handler(store))
+    print(f'Serving on {args.host}:{args.port} (/healthz /predictions)', flush=True)
     httpd.serve_forever()
 
 
