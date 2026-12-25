@@ -9,7 +9,7 @@ services:
       GTFS_DIR: /data/gtfs
       PORT: "8092"
     volumes:
-      - ${GTFS_DIR:-/opt/bikerouter/data/gtfs}:/data/gtfs:ro
+      - ${GTFS_DIR:-/opt/bikerouter/services/motis/data/gtfs}:/data/gtfs:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

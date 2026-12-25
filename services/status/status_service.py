@@ -2,7 +2,7 @@
 """Dependency status API for the betterdojade route planner.
 
 Checks MOTIS, the GTFS timetable archive, the ZTM GTFS-RT feed, the MEVO
-GBFS discovery feed, and the delay-prediction service. Returns a compact
+GBFS station_status feed, and the delay-prediction service. Returns a compact
 JSON document for the public status page.
 
 Standard library only. Run with:
@@ -29,13 +29,30 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+
+def _resolve_repo_root(script_path: Optional[Path] = None) -> Path:
+    resolved = (script_path or Path(__file__)).resolve()
+    parents = resolved.parents
+    if len(parents) >= 3 and resolved.parent.name == "status" and parents[1].name == "services":
+        return parents[2]
+    return resolved.parent
+
+
+def _default_gtfs_dir(script_path: Optional[Path] = None) -> str:
+    resolved = (script_path or Path(__file__)).resolve()
+    parents = resolved.parents
+    if len(parents) >= 3 and resolved.parent.name == "status" and parents[1].name == "services":
+        return str(parents[2] / "services" / "motis" / "data" / "gtfs")
+    return str(resolved.parent / "data" / "gtfs")
+
+
+REPO_ROOT = _resolve_repo_root()
 
 DEFAULT_MOTIS_URL = "http://127.0.0.1:8080"
-DEFAULT_GTFS_DIR = str(REPO_ROOT / "data" / "gtfs")
-DEFAULT_ZTM_RT_URL = "http://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates"
+DEFAULT_GTFS_DIR = _default_gtfs_dir()
+DEFAULT_ZTM_RT_URL = "https://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates"
 DEFAULT_MEVO_GBFS_URL = "https://gbfs.urbansharing.com/rowermevo.pl/gbfs.json"
 DEFAULT_DELAY_URL = "http://127.0.0.1:8091"
 DEFAULT_PORT = 8092
@@ -278,29 +295,51 @@ def check_motis(base_url: str, *, timeout: float = REQUEST_TIMEOUT) -> Dict[str,
             "latency_ms": latency_ms,
         }
 
-    detail = "ready"
     try:
         payload = json.loads(body)
     except (TypeError, ValueError):
-        payload = None
-    if isinstance(payload, dict):
-        flags = {
-            key: payload[key]
-            for key in ("rt", "gbfs")
-            if isinstance(payload.get(key), bool)
+        return {
+            "status": "down",
+            "detail": "invalid JSON health response",
+            "latency_ms": latency_ms,
         }
-        if flags:
-            unavailable = [name for name, ready in flags.items() if not ready]
-            if unavailable:
-                detail = "not ready: " + ", ".join(
-                    "%s unavailable" % name for name in unavailable
-                )
-                return {
-                    "status": "degraded",
-                    "detail": detail,
-                    "latency_ms": latency_ms,
-                }
-            detail = "ready (%s)" % ", ".join(flags)
+    if not isinstance(payload, dict):
+        return {
+            "status": "down",
+            "detail": "unexpected health response",
+            "latency_ms": latency_ms,
+        }
+    if any(
+        key in payload and not isinstance(payload[key], bool)
+        for key in ("rt", "gbfs")
+    ):
+        return {
+            "status": "down",
+            "detail": "unexpected health response",
+            "latency_ms": latency_ms,
+        }
+    flags = {
+        key: payload[key]
+        for key in ("rt", "gbfs")
+        if isinstance(payload.get(key), bool)
+    }
+    if not flags:
+        return {
+            "status": "down",
+            "detail": "unexpected health response",
+            "latency_ms": latency_ms,
+        }
+    unavailable = [name for name, ready in flags.items() if not ready]
+    if unavailable:
+        detail = "not ready: " + ", ".join(
+            "%s unavailable" % name for name in unavailable
+        )
+        return {
+            "status": "degraded",
+            "detail": detail,
+            "latency_ms": latency_ms,
+        }
+    detail = "ready (%s)" % ", ".join(flags)
 
     if latency_ms > MOTIS_DEGRADED_LATENCY_MS:
         return {
@@ -369,6 +408,43 @@ def check_gtfs_rt(
     }
 
 
+def _same_origin(base_url: str, candidate_url: str) -> bool:
+    base = urlparse(base_url)
+    candidate = urlparse(candidate_url)
+    return (
+        bool(base.scheme)
+        and bool(base.netloc)
+        and base.scheme.lower() == candidate.scheme.lower()
+        and base.netloc.lower() == candidate.netloc.lower()
+    )
+
+
+def _extract_station_status_url(discovery_payload: Dict[str, Any]) -> Optional[str]:
+    data = discovery_payload.get("data")
+    if not isinstance(data, dict):
+        return None
+    candidates = []
+    if isinstance(data.get("feeds"), list):
+        candidates.append(data["feeds"])
+    for key in ("pl", "en"):
+        lang = data.get(key)
+        if isinstance(lang, dict) and isinstance(lang.get("feeds"), list):
+            candidates.append(lang["feeds"])
+    for value in data.values():
+        if isinstance(value, dict) and isinstance(value.get("feeds"), list):
+            candidates.append(value["feeds"])
+    for feeds in candidates:
+        for entry in feeds:
+            if (
+                isinstance(entry, dict)
+                and entry.get("name") == "station_status"
+                and isinstance(entry.get("url"), str)
+                and entry["url"].strip()
+            ):
+                return entry["url"].strip()
+    return None
+
+
 def check_mevo(
     url: str,
     *,
@@ -377,12 +453,9 @@ def check_mevo(
     client_identifier: str = DEFAULT_MEVO_CLIENT_IDENTIFIER,
 ) -> Dict[str, Any]:
     current = time.time() if now is None else float(now)
+    headers = {"Client-Identifier": client_identifier}
     try:
-        status, body, _ = _http_get(
-            url,
-            headers={"Client-Identifier": client_identifier},
-            timeout=timeout,
-        )
+        status, body, _ = _http_get(url, headers=headers, timeout=timeout)
     except Exception as exc:  # noqa: BLE001 - a status check must never raise
         return {"status": "down", "detail": _failure_detail(exc)}
     if status != 200:
@@ -395,21 +468,88 @@ def check_mevo(
     if not isinstance(payload, dict):
         return {"status": "down", "detail": "unexpected response"}
 
-    last_updated = payload.get("last_updated")
+    data = payload.get("data")
+    if isinstance(data, dict) and isinstance(data.get("stations"), list):
+        station_payload = payload
+    else:
+        station_url = _extract_station_status_url(payload)
+        if not station_url:
+            return {
+                "status": "down",
+                "detail": "station_status feed missing from discovery",
+            }
+        resolved_url = urljoin(url, station_url)
+        if not _same_origin(url, resolved_url):
+            return {
+                "status": "down",
+                "detail": "unexpected station_status feed origin",
+            }
+        try:
+            st_status, st_body, _ = _http_get(
+                resolved_url, headers=headers, timeout=timeout
+            )
+        except Exception as exc:  # noqa: BLE001 - a status check must never raise
+            return {
+                "status": "down",
+                "detail": "station_status: " + _failure_detail(exc),
+            }
+        if st_status != 200:
+            return {
+                "status": "down",
+                "detail": "station_status: HTTP %s" % st_status,
+            }
+        try:
+            station_payload = json.loads(st_body)
+        except (TypeError, ValueError):
+            return {
+                "status": "down",
+                "detail": "station_status: invalid JSON response",
+            }
+        if not isinstance(station_payload, dict):
+            return {
+                "status": "down",
+                "detail": "station_status: unexpected response",
+            }
+
+    station_data = station_payload.get("data")
+    stations = (
+        station_data.get("stations") if isinstance(station_data, dict) else None
+    )
+    if not isinstance(stations, list):
+        return {
+            "status": "down",
+            "detail": "station_status: missing stations list",
+        }
+    if len(stations) == 0:
+        return {
+            "status": "degraded",
+            "detail": "station_status: no stations reported",
+        }
+
+    last_updated = station_payload.get("last_updated")
     if isinstance(last_updated, bool) or not isinstance(last_updated, (int, float)):
-        return {"status": "ok", "detail": "feed reachable; no update timestamp"}
+        return {
+            "status": "degraded",
+            "detail": "station_status reachable (%d stations); no update timestamp"
+            % len(stations),
+        }
 
     age_seconds = max(0, int(current - float(last_updated)))
     state = classify_age(age_seconds, MEVO_OK_SECONDS, MEVO_DEGRADED_SECONDS)
     if state == "ok":
-        detail = "feed reachable; last update %s ago" % format_age(age_seconds)
+        detail = "station_status reachable (%d stations); last update %s ago" % (
+            len(stations),
+            format_age(age_seconds),
+        )
     elif state == "degraded":
-        detail = "feed reachable; data stale (last update %s ago)" % format_age(
-            age_seconds
+        detail = "station_status stale (%d stations; last update %s ago)" % (
+            len(stations),
+            format_age(age_seconds),
         )
     else:
-        detail = "feed reachable; data outdated (last update %s ago)" % format_age(
-            age_seconds
+        detail = "station_status outdated (%d stations; last update %s ago)" % (
+            len(stations),
+            format_age(age_seconds),
         )
     return {"status": state, "detail": detail}
 
@@ -539,7 +679,7 @@ class StatusCache:
                 return self._value
             value = producer()
             self._value = value
-            self._expires_at = now + self.ttl_seconds
+            self._expires_at = self._clock() + self.ttl_seconds
             return value
 
 
@@ -563,7 +703,7 @@ def make_handler(config: Config, cache: StatusCache) -> type:
 
         def do_GET(self) -> None:  # noqa: N802 - stdlib hook
             path = urlparse(self.path).path
-            if path in ("/status", "/status/"):
+            if path in ("/api/status", "/api/status/", "/status", "/status/"):
                 try:
                     payload = cache.get(lambda: collect_status(config))
                 except Exception:  # noqa: BLE001 - keep serving a valid response
@@ -625,7 +765,7 @@ def main(argv: Optional[list] = None) -> int:
     )
     shown_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     print(
-        "status API listening on http://%s:%d (/status, /healthz)"
+        "status API listening on http://%s:%d (/api/status, /status, /healthz)"
         % (shown_host, args.port),
         flush=True,
     )

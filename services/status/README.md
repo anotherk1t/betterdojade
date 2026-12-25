@@ -7,10 +7,10 @@ Small dependency-health API for the route planner. It backs the page at
 
 | Component | Probe | Healthy | Degraded | Down |
 |---|---|---|---|---|
-| `motis` | `GET {MOTIS_URL}/api/v1/health` | HTTP 200 and ready | HTTP 4xx, a feed disabled, or > 1500 ms | HTTP 5xx, timeout, connection error |
+| `motis` | `GET {MOTIS_URL}/api/v1/health` | HTTP 200 with valid JSON flags all `true` | HTTP 4xx, a feed disabled, or > 1500 ms | HTTP 5xx, non-JSON/invalid health response, timeout, connection error |
 | `gtfs` | newest `.zip` mtime in `GTFS_DIR` | age ≤ 24 h | age ≤ 7 d | missing directory/archive or older |
 | `gtfs_rt` | `FeedHeader.timestamp` in `ZTM_RT_URL` | age ≤ 3 min | age ≤ 15 min | unreachable, invalid protobuf, or older |
-| `mevo` | `last_updated` in `MEVO_GBFS_URL` | age ≤ 5 min | age ≤ 30 min | unreachable or older |
+| `mevo` | `MEVO_GBFS_URL` discovery → `station_status` feed `last_updated` | age ≤ 5 min and stations non-empty | age ≤ 30 min, empty stations, or missing timestamp | unreachable, invalid response, missing `station_status`, or older |
 | `delay` | `GET {DELAY_URL}/healthz` | HTTP 200 and `ok: true` | malformed response | HTTP error, `ok` not true, or connection error |
 
 `overall` is the worst component state: any `down` makes it `down`, otherwise
@@ -23,7 +23,10 @@ package is required.
 
 ## Endpoints
 
-### `GET /status`
+### `GET /api/status`
+
+Also served at `GET /status` on port 8092 as a legacy alias. Using `/api/status`
+keeps the JSON API distinct from the `/status` HTML page route.
 
 ```json
 {
@@ -33,7 +36,7 @@ package is required.
     "motis": {"status": "ok", "detail": "ready (rt, gbfs)", "latency_ms": 12},
     "gtfs": {"status": "ok", "last_modified": "2026-11-14T09:45:00Z", "age_hours": 3.2},
     "gtfs_rt": {"status": "ok", "age_seconds": 42},
-    "mevo": {"status": "ok", "detail": "feed reachable; last update 28s ago"},
+    "mevo": {"status": "ok", "detail": "station_status reachable (660 stations); last update 28s ago"},
     "delay": {"status": "ok", "detail": "healthy; 981 predictions"}
   }
 }
@@ -53,8 +56,8 @@ response includes `Access-Control-Allow-Origin: *` and a 30 s cache header.
 | Variable | Default | Purpose |
 |---|---|---|
 | `MOTIS_URL` | `http://127.0.0.1:8080` | MOTIS base URL |
-| `GTFS_DIR` | `<repo>/data/gtfs` | directory containing GTFS `.zip` files |
-| `ZTM_RT_URL` | `http://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates` | ZTM GTFS-RT protobuf feed |
+| `GTFS_DIR` | `<repo>/services/motis/data/gtfs` | directory containing GTFS `.zip` files |
+| `ZTM_RT_URL` | `https://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates` | ZTM GTFS-RT protobuf feed |
 | `MEVO_GBFS_URL` | `https://gbfs.urbansharing.com/rowermevo.pl/gbfs.json` | MEVO GBFS discovery feed |
 | `DELAY_URL` | `http://127.0.0.1:8091` | delay-prediction service base URL |
 | `PORT` | `8092` | listen port |
@@ -84,7 +87,7 @@ Check it:
 
 ```bash
 curl -s http://127.0.0.1:8092/healthz
-curl -s http://127.0.0.1:8092/status | python3 -m json.tool
+curl -s http://127.0.0.1:8092/api/status | python3 -m json.tool
 ```
 
 ## Status page
@@ -92,11 +95,13 @@ curl -s http://127.0.0.1:8092/status | python3 -m json.tool
 The page lives at `public/status.html` and is copied to `dist/status.html` by
 `npm run build`.
 
-By default it requests `/status` from the same origin. Point it at another API
-with either the query parameter:
+On `localhost` / `127.0.0.1` it queries `http://127.0.0.1:8092/api/status`
+automatically. On other origins it requests `/api/status` from the same origin,
+distinct from the `/status` HTML page route. Point it at another API with
+either the query parameter:
 
 ```text
-/status.html?api=http://127.0.0.1:8092/status
+/status.html?api=http://127.0.0.1:8092/api/status
 ```
 
 or a global set before the page script runs:
@@ -105,8 +110,8 @@ or a global set before the page script runs:
 <script>window.STATUS_API_URL = 'https://status.example.com';</script>
 ```
 
-Both a base URL and a full `/status` URL are accepted. The page refreshes its
-data every 60 seconds.
+A base URL, a `/api/status` URL, or a legacy `/status` URL are all accepted.
+The page refreshes its data every 60 seconds.
 
 ## Deploy
 
@@ -123,7 +128,7 @@ WorkingDirectory=/opt/bikerouter
 Environment=PORT=8092
 Environment=MOTIS_URL=http://127.0.0.1:8080
 Environment=GTFS_DIR=/opt/bikerouter/services/motis/data/gtfs
-Environment=ZTM_RT_URL=http://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates
+Environment=ZTM_RT_URL=https://ckan2.multimediagdansk.pl/gtfs-rt?feed=tripUpdates
 Environment=MEVO_GBFS_URL=https://gbfs.urbansharing.com/rowermevo.pl/gbfs.json
 Environment=DELAY_URL=http://127.0.0.1:8091
 ExecStart=/usr/bin/python3 services/status/status_service.py
@@ -145,7 +150,7 @@ sudo systemctl enable --now bikerouter-status
 
 ```bash
 cd services/status
-GTFS_DIR=/opt/bikerouter/data/gtfs docker compose up -d --build
+GTFS_DIR=/opt/bikerouter/services/motis/data/gtfs docker compose up -d --build
 ```
 
 The Compose file expects MOTIS and the delay service on the host. It maps them
@@ -154,14 +159,14 @@ through `host.docker.internal` and mounts the GTFS directory read-only.
 ### Tunnel
 
 `cloudflared.example.yml` shows the ingress rule for a dedicated hostname.
-Alternatively, proxy `/status` and `/healthz` on the existing site.
+Alternatively, proxy `/api/status` and `/healthz` on the existing site.
 
-To keep the page's default `/status` path working, proxy that path to the
+To keep the page's default `/api/status` path working, proxy that path to the
 service:
 
 ```nginx
-location = /status {
-    proxy_pass http://127.0.0.1:8092/status;
+location = /api/status {
+    proxy_pass http://127.0.0.1:8092/api/status;
     proxy_set_header Host $host;
 }
 
@@ -172,7 +177,7 @@ location = /healthz {
 ```
 
 For a separate hostname, expose port 8092 through the existing tunnel or
-reverse proxy and use `?api=https://status.example.com/status` on the page.
+reverse proxy and use `?api=https://status.example.com/api/status` on the page.
 
 The static page is deployed with the rest of the site:
 
