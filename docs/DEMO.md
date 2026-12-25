@@ -70,9 +70,9 @@ Set `HOMESERVER` or `DELAY_PORT` to override the target or port.
 | `MOTIS_PORT` | `8080` | MOTIS API |
 | `DELAY_ESTIMATIONS` | `data/estimations_demo`, then `data/estimations` | Departure snapshots |
 | `DELAY_REMOTE` | `0` | Skip the local delay service and use the tunnel/remote one |
-| `GTFS_DIR` | `data/gtfs`, then `data` | GTFS archives for the status check |
+| `GTFS_DIR` | `services/motis/data/gtfs`, then `data/gtfs`, then `data` | GTFS archives for the status check |
 | `MOTIS_BIN` | unset | Absolute path to the `motis` binary |
-| `MOTIS_DATA` | `data/motis-data` | MOTIS data directory |
+| `MOTIS_DATA` | `services/motis/data/motis-data`, then `data/motis-data` | MOTIS data directory |
 | `PYTHON_BIN` | `.venv-demo/bin/python`, then `python3` | Delay service interpreter |
 
 Example with the bundled model and local data:

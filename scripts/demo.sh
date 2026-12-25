@@ -31,13 +31,21 @@ if [ -z "${DELAY_ESTIMATIONS:-}" ]; then
     fi
 fi
 if [ -z "${GTFS_DIR:-}" ]; then
-    if [ -d "$ROOT/data/gtfs" ]; then
+    if [ -d "$ROOT/services/motis/data/gtfs" ]; then
+        GTFS_DIR="$ROOT/services/motis/data/gtfs"
+    elif [ -d "$ROOT/data/gtfs" ]; then
         GTFS_DIR="$ROOT/data/gtfs"
     else
         GTFS_DIR="$ROOT/data"
     fi
 fi
-MOTIS_DATA="${MOTIS_DATA:-$ROOT/data/motis-data}"
+if [ -z "${MOTIS_DATA:-}" ]; then
+    if [ -d "$ROOT/services/motis/data/motis-data" ]; then
+        MOTIS_DATA="$ROOT/services/motis/data/motis-data"
+    else
+        MOTIS_DATA="$ROOT/data/motis-data"
+    fi
+fi
 if [ -z "${MOTIS_BIN:-}" ]; then
     MOTIS_BIN="$(command -v motis 2>/dev/null || true)"
 fi
@@ -245,7 +253,11 @@ start_demo() {
     say "  app       http://127.0.0.1:$FRONTEND_PORT/"
     say "  delays    http://127.0.0.1:$FRONTEND_PORT/delays.html"
     if [ -d "$ROOT/services/status" ]; then
-        say "  status    http://127.0.0.1:$FRONTEND_PORT/status.html?api=http://127.0.0.1:$STATUS_PORT"
+        if [ "$STATUS_PORT" = "8092" ]; then
+            say "  status    http://127.0.0.1:$FRONTEND_PORT/status.html"
+        else
+            say "  status    http://127.0.0.1:$FRONTEND_PORT/status.html?api=http://127.0.0.1:$STATUS_PORT"
+        fi
     fi
     say ""
     say "stop with: scripts/demo.sh stop"
