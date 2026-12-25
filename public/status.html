@@ -256,7 +256,7 @@
   </div>
   <nav class="header-nav" aria-label="Site">
     <a href="/">Route planner</a>
-    <a href="/delays">Delay predictions</a>
+    <a href="/delays.html">Delay predictions</a>
   </nav>
 </header>
 
@@ -324,7 +324,7 @@
       <div class="card-head">
         <div>
           <h2>MEVO GBFS</h2>
-          <p class="card-sub">Bike-share feed</p>
+          <p class="card-sub">Bike-share station availability</p>
         </div>
         <span class="pill is-unknown" data-status>Unknown</span>
       </div>
@@ -353,7 +353,7 @@
   <nav aria-label="Footer">
     <a href="/">Route planner</a>
     <span aria-hidden="true">·</span>
-    <a href="/delays">Delay predictions</a>
+    <a href="/delays.html">Delay predictions</a>
   </nav>
 </footer>
 
@@ -378,9 +378,15 @@
   function resolveApiUrl() {
     var params = new URLSearchParams(window.location.search);
     var configured = params.get('api') || window.STATUS_API_URL || '';
-    if (!configured) return '/status';
-    var base = String(configured).replace(/\/+$/, '');
-    return /\/status$/i.test(base) ? base : base + '/status';
+    if (configured) {
+      var base = String(configured).replace(/\/+$/, '');
+      return /\/(?:api\/)?status$/i.test(base) ? base : base + '/api/status';
+    }
+    var host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+      return 'http://127.0.0.1:8092/api/status';
+    }
+    return '/api/status';
   }
 
   var API_URL = resolveApiUrl();
@@ -503,8 +509,16 @@
     try {
       var response = await fetch(API_URL, { cache: 'no-store' });
       if (!response.ok) throw new Error('HTTP ' + response.status);
+      var contentType = response.headers && response.headers.get
+        ? (response.headers.get('content-type') || '') : '';
+      if (contentType && !/json/i.test(contentType)) {
+        throw new Error('Unexpected content type: ' + contentType.split(';')[0].trim());
+      }
       var data = await response.json();
-      var components = data && data.components ? data.components : {};
+      if (!data || typeof data !== 'object' || !data.components || typeof data.components !== 'object') {
+        throw new Error('Invalid status payload');
+      }
+      var components = data.components;
       setOverall(data && data.overall, components);
       ['motis', 'gtfs', 'gtfs_rt', 'mevo', 'delay'].forEach(function (key) {
         setCard(key, components[key]);
