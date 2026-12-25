@@ -14,3 +14,8 @@ cloudflared.yml
 .dev.vars*
 !.dev.vars.example
 !.env.example
+/.test-sources/
+
+# local demo runtime
+.demo/
+.venv-demo/

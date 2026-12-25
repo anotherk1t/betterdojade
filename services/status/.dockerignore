@@ -1,0 +1,9 @@
+__pycache__
+*.pyc
+test_status.py
+README.md
+Dockerfile
+.dockerignore
+docker-compose.yml
+status-service.service
+cloudflared.example.yml
