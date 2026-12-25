@@ -10,6 +10,10 @@ export default defineConfig({
         port: 5173,
         watch: { ignored: ['**/services/motis/data/**'] },
         proxy: {
+            '/api/status': {
+                target: 'http://127.0.0.1:8092',
+                changeOrigin: true,
+            },
             '/motis': {
                 target: 'http://127.0.0.1:8080',
                 changeOrigin: true,
