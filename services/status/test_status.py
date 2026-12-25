@@ -11,9 +11,14 @@ No network access is required.
 import contextlib
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -224,76 +229,240 @@ class GtfsRtTests(unittest.TestCase):
         self.assertIsNone(result["age_seconds"])
 
 
+class PathResolutionTests(unittest.TestCase):
+    def test_default_gtfs_dir_points_to_motis_data(self):
+        self.assertEqual(
+            Path(status.DEFAULT_GTFS_DIR).parts[-4:],
+            ("services", "motis", "data", "gtfs"),
+        )
+
+    def test_shallow_script_paths_do_not_raise(self):
+        self.assertEqual(
+            status._default_gtfs_dir(Path("/app/status_service.py")),
+            "/app/data/gtfs",
+        )
+        self.assertEqual(
+            status._default_gtfs_dir(Path("/status_service.py")),
+            "/data/gtfs",
+        )
+        self.assertEqual(
+            status._resolve_repo_root(Path("/app/status_service.py")),
+            Path("/app"),
+        )
+
+    def test_import_succeeds_from_shallow_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copied = Path(tmp) / "status_service.py"
+            shutil.copyfile(Path(status.__file__), copied)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import status_service; print(status_service.DEFAULT_GTFS_DIR)",
+                ],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(result.stdout.strip().endswith("data/gtfs"))
+
+
 class MevoTests(unittest.TestCase):
     def setUp(self):
         self.now = 1_800_000_000.0
+        self.discovery_url = "https://example.test/gbfs.json"
+        self.station_url = "https://example.test/station_status.json"
 
-    def _payload(self, last_updated):
-        return json.dumps({"last_updated": last_updated, "data": {}}).encode()
+    def _discovery(self, station_url=None, *, v3=False):
+        target = self.station_url if station_url is None else station_url
+        feeds = [
+            {
+                "name": "station_information",
+                "url": "https://example.test/station_information.json",
+            }
+        ]
+        if target:
+            feeds.append({"name": "station_status", "url": target})
+        if v3:
+            return json.dumps({"last_updated": self.now, "data": {"feeds": feeds}}).encode()
+        return json.dumps(
+            {"last_updated": self.now, "data": {"pl": {"feeds": feeds}}}
+        ).encode()
 
-    def test_fresh_feed_is_ok(self):
-        body = self._payload(self.now - 60)
+    def _stations(self, last_updated, count=2, *, omit_timestamp=False):
+        payload = {
+            "data": {"stations": [{"station_id": str(i)} for i in range(count)]}
+        }
+        if not omit_timestamp:
+            payload["last_updated"] = last_updated
+        return json.dumps(payload).encode()
+
+    def test_fresh_station_status_is_ok(self):
+        discovery_body = self._discovery()
+        stations_body = self._stations(self.now - 60, count=3)
         with mock.patch.object(
-            status, "_http_get", return_value=(200, body, {})
+            status,
+            "_http_get",
+            side_effect=[
+                (200, discovery_body, {}),
+                (200, stations_body, {}),
+            ],
         ) as get:
             result = status.check_mevo(
-                "https://example.test/gbfs.json",
+                self.discovery_url,
                 now=self.now,
                 client_identifier="test-client",
             )
         self.assertEqual(result["status"], "ok")
+        self.assertIn("station_status reachable (3 stations)", result["detail"])
         self.assertIn("last update 60s ago", result["detail"])
-        self.assertEqual(
-            get.call_args.kwargs["headers"]["Client-Identifier"],
-            "test-client",
-        )
-
-    def test_twenty_minute_old_feed_is_degraded(self):
-        body = self._payload(self.now - 20 * 60)
-        with mock.patch.object(
-            status, "_http_get", return_value=(200, body, {})
-        ):
-            result = status.check_mevo(
-                "https://example.test/gbfs.json", now=self.now
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_args_list[0].args[0], self.discovery_url)
+        self.assertEqual(get.call_args_list[1].args[0], self.station_url)
+        for call in get.call_args_list:
+            self.assertEqual(
+                call.kwargs["headers"]["Client-Identifier"],
+                "test-client",
             )
-        self.assertEqual(result["status"], "degraded")
 
-    def test_very_old_feed_is_down(self):
-        body = self._payload(self.now - 2 * 3600)
+    def test_fresh_discovery_with_unavailable_station_status_is_down(self):
         with mock.patch.object(
-            status, "_http_get", return_value=(200, body, {})
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(), {}),
+                (503, b"unavailable", {}),
+            ],
         ):
-            result = status.check_mevo(
-                "https://example.test/gbfs.json", now=self.now
-            )
+            result = status.check_mevo(self.discovery_url, now=self.now)
         self.assertEqual(result["status"], "down")
+        self.assertIn("station_status: HTTP 503", result["detail"])
 
-    def test_feed_without_timestamp_is_ok(self):
+    def test_fresh_discovery_with_station_status_network_error_is_down(self):
         with mock.patch.object(
-            status, "_http_get", return_value=(200, b'{"data":{}}', {})
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(), {}),
+                urllib.error.URLError("refused"),
+            ],
         ):
-            result = status.check_mevo(
-                "https://example.test/gbfs.json", now=self.now
-            )
-        self.assertEqual(result["status"], "ok")
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "down")
+        self.assertIn("station_status:", result["detail"])
+
+    def test_twenty_minute_old_station_status_is_degraded(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(v3=True), {}),
+                (200, self._stations(self.now - 20 * 60), {}),
+            ],
+        ):
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "degraded")
+        self.assertIn("stale", result["detail"])
+
+    def test_very_old_station_status_is_down(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(), {}),
+                (200, self._stations(self.now - 2 * 3600), {}),
+            ],
+        ):
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "down")
+        self.assertIn("outdated", result["detail"])
+
+    def test_missing_station_status_in_discovery_is_down(self):
+        with mock.patch.object(
+            status, "_http_get", return_value=(200, self._discovery(""), {})
+        ):
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "down")
+        self.assertIn("missing from discovery", result["detail"])
+
+    def test_foreign_station_status_origin_is_rejected(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            return_value=(
+                200,
+                self._discovery("https://evil.example/station_status.json"),
+                {},
+            ),
+        ) as get:
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "down")
+        self.assertIn("unexpected station_status feed origin", result["detail"])
+        self.assertEqual(get.call_count, 1)
+
+    def test_station_status_without_timestamp_is_degraded(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(), {}),
+                (200, self._stations(None, count=2, omit_timestamp=True), {}),
+            ],
+        ):
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "degraded")
         self.assertIn("no update timestamp", result["detail"])
+
+    def test_station_status_with_empty_stations_is_degraded(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(), {}),
+                (200, self._stations(self.now - 30, count=0), {}),
+            ],
+        ):
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "degraded")
+        self.assertIn("no stations reported", result["detail"])
+
+    def test_station_status_invalid_json_is_down(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            side_effect=[
+                (200, self._discovery(), {}),
+                (200, b"not json", {}),
+            ],
+        ):
+            result = status.check_mevo(self.discovery_url, now=self.now)
+        self.assertEqual(result["status"], "down")
+        self.assertIn("invalid JSON", result["detail"])
+
+    def test_direct_station_status_payload_is_supported(self):
+        with mock.patch.object(
+            status,
+            "_http_get",
+            return_value=(200, self._stations(self.now - 30, count=4), {}),
+        ):
+            result = status.check_mevo(self.station_url, now=self.now)
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("4 stations", result["detail"])
 
     def test_invalid_json_is_down(self):
         with mock.patch.object(
             status, "_http_get", return_value=(200, b"not json", {})
         ):
-            result = status.check_mevo(
-                "https://example.test/gbfs.json", now=self.now
-            )
+            result = status.check_mevo(self.discovery_url, now=self.now)
         self.assertEqual(result["status"], "down")
 
     def test_network_error_is_down(self):
         with mock.patch.object(
             status, "_http_get", side_effect=urllib.error.URLError("refused")
         ):
-            result = status.check_mevo(
-                "https://example.test/gbfs.json", now=self.now
-            )
+            result = status.check_mevo(self.discovery_url, now=self.now)
         self.assertEqual(result["status"], "down")
 
 
@@ -354,6 +523,24 @@ class MotisTests(unittest.TestCase):
             result = status.check_motis("http://example.test")
         self.assertEqual(result["status"], "degraded")
         self.assertEqual(result["latency_ms"], 2500)
+
+    def test_non_json_200_is_down(self):
+        for body in (b"<html>ok</html>", b""):
+            with mock.patch.object(
+                status, "_http_get", return_value=(200, body, {})
+            ):
+                result = status.check_motis("http://example.test")
+            self.assertEqual(result["status"], "down")
+            self.assertEqual(result["detail"], "invalid JSON health response")
+
+    def test_invalid_json_shape_200_is_down(self):
+        for body in (b"{}", b"[]", b'{"rt":"yes","gbfs":true}'):
+            with mock.patch.object(
+                status, "_http_get", return_value=(200, body, {})
+            ):
+                result = status.check_motis("http://example.test")
+            self.assertEqual(result["status"], "down")
+            self.assertEqual(result["detail"], "unexpected health response")
 
 
 class DelayTests(unittest.TestCase):
@@ -505,6 +692,81 @@ class CacheTests(unittest.TestCase):
         third = cache.get(produce)
         self.assertEqual(third, {"generation": 2})
         self.assertEqual(len(calls), 2)
+
+
+class HttpHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.payload = {
+            "checked_at": 1_800_000_000,
+            "overall": "ok",
+            "components": {
+                "motis": {"status": "ok", "detail": "ready (rt, gbfs)", "latency_ms": 12},
+            },
+        }
+        self.patcher = mock.patch.object(
+            status, "collect_status", return_value=self.payload
+        )
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+
+        config = status.Config(
+            motis_url="http://motis.test",
+            gtfs_dir="/tmp/gtfs",
+            ztm_rt_url="https://rt.test",
+            mevo_gbfs_url="https://mevo.test/gbfs.json",
+            delay_url="http://delay.test",
+        )
+        self.server = status.StatusHTTPServer(
+            ("127.0.0.1", 0),
+            status.make_handler(config, status.StatusCache()),
+        )
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, daemon=True
+        )
+        self.thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def _get(self, path):
+        url = "http://127.0.0.1:%d%s" % (self.port, path)
+        with urllib.request.urlopen(url, timeout=3) as resp:
+            return resp.status, dict(resp.headers), json.loads(resp.read())
+
+    def test_api_status_returns_json_with_cors(self):
+        code, headers, body = self._get("/api/status")
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        self.assertEqual(
+            headers["Content-Type"], "application/json; charset=utf-8"
+        )
+        self.assertEqual(body, self.payload)
+
+    def test_legacy_status_alias_returns_json(self):
+        code, _, body = self._get("/status")
+        self.assertEqual(code, 200)
+        self.assertEqual(body, self.payload)
+
+    def test_healthz_returns_ok(self):
+        code, _, body = self._get("/healthz")
+        self.assertEqual(code, 200)
+        self.assertEqual(body, {"ok": True})
+
+    def test_unknown_path_returns_404(self):
+        url = "http://127.0.0.1:%d/unknown" % self.port
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(url, timeout=3)
+        self.assertEqual(ctx.exception.code, 404)
+        ctx.exception.close()
+
+    def test_options_returns_204_with_cors(self):
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/api/status" % self.port, method="OPTIONS"
+        )
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            self.assertEqual(resp.status, 204)
+            self.assertEqual(resp.headers["Access-Control-Allow-Origin"], "*")
+            self.assertIn("GET", resp.headers["Access-Control-Allow-Methods"])
 
 
 if __name__ == "__main__":
